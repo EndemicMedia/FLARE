@@ -169,7 +169,7 @@ Rate limits and gateway errors are retried with backoff; the relay itself handle
 POST /process-flare    # Process a single FLARE command: {"command": "{ flare ... }"}
 POST /process-text     # Process a document with embedded FLARE commands: {"text": "..."}
 POST /parse-flare      # Parse a command without running it
-POST /generate-image   # Image generation (relay media job; can take minutes)
+POST /generate-image   # Image generation (relay media job; seconds with the default model, minutes with auto)
 GET  /health           # Health check / diagnostics
 ```
 

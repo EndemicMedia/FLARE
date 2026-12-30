@@ -23,6 +23,9 @@ window.slopcaster.ui = {
     describeRelayError(error) {
         switch (error.code) {
             case 'missing_api_key':
+                return 'The relay does not allow this without a key on this site. Add #api_key=rk_... to the address.';
+            case 'QUOTA_EXHAUSTED':
+                return "Today's speech allowance is used up. It resets at 00:00 UTC.";
             case 'origin_not_allowed':
                 return 'The relay refused this request: this site is not registered, or add your relay key (#api_key=rk_... in the address).';
             case 'invalid_api_key':

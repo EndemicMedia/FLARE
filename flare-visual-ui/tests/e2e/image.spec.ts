@@ -61,3 +61,15 @@ test('Cancel on the node stops the job on the relay', async ({ page, relay }) =>
   await expect(page.getByRole('button', { name: /Run Workflow/ })).toBeEnabled();
   await expect(node(page, 'img').locator('.node-error')).toHaveCount(0);
 });
+
+test('the default model renders at a fixed size, so none is offered or sent', async ({ page, relay }) => {
+  await open(page);
+  await page.getByRole('button', { name: '+ Image Gen' }).click();
+  const added = page.locator('.react-flow__node-imageGeneration');
+  await expect(added.locator('select')).toHaveValue('workers-ai/@cf/black-forest-labs/flux-1-schnell');
+  await expect(added).toContainText('fixed size');
+  await expect(added.locator('.size-preset-btn')).toHaveCount(0);
+  await added.locator('select').selectOption('auto');
+  await expect(added.locator('.size-preset-btn')).toHaveCount(4);
+  expect(relay.at('/v1/image')).toHaveLength(0);
+});

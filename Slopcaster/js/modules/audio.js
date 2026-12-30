@@ -23,13 +23,13 @@ window.slopcaster.audio = {
     },
 
     /**
-     * Speak one text through a relay audio job (Kokoro).
+     * Speak one text through a relay audio job (Aura, English only).
      * @returns {Promise<Blob>}
      */
     async generateSpeech(text, voice, signal) {
         const relay = window.flareRelay;
         if (!relay) throw new Error('The relay client could not be loaded.');
-        const handle = await relay.startJob('audio', { model: 'colab-kokoro-tts', prompt: text, voice, format: 'mp3' }, { signal });
+        const handle = await relay.startJob('audio', { model: 'workers-ai/@cf/deepgram/aura-2-en', prompt: text, voice }, { signal });
         const job = await relay.waitForJob(handle, { signal });
         const artifact = job.artifacts?.[0];
         if (!artifact) throw new Error('The audio job returned no file.');
@@ -56,7 +56,7 @@ window.slopcaster.audio = {
         if (speaker.toLowerCase().includes('user')) return userVoiceSelect.value;
         if (speaker.toLowerCase().includes('bot 1')) return bot1VoiceSelect.value;
         if (speaker.toLowerCase().includes('bot 2')) return bot2VoiceSelect.value;
-        return 'af_heart'; // Fallback
+        return 'thalia'; // Fallback
     },
     
     /**

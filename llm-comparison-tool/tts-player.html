@@ -34,13 +34,13 @@
           <label class="text-gray-700 dark:text-gray-300 mb-1 font-medium">User Voice</label>
           <select id="userVoiceSelect"
             class="bg-white dark:bg-gray-700 text-gray-800 dark:text-white rounded-md px-3 py-2 text-sm border border-gray-300 dark:border-gray-600">
-            <option value="af_heart">Heart (US female)</option>
-            <option value="af_bella">Bella (US female)</option>
-            <option value="af_nova">Nova (US female)</option>
-            <option value="am_michael">Michael (US male)</option>
-            <option value="am_adam">Adam (US male)</option>
-            <option value="bf_emma">Emma (UK female)</option>
-            <option value="bm_george">George (UK male)</option>
+            <option value="thalia">Thalia (female)</option>
+            <option value="luna">Luna (female)</option>
+            <option value="andromeda">Andromeda (female)</option>
+            <option value="orion">Orion (male)</option>
+            <option value="arcas">Arcas (male)</option>
+            <option value="pandora">Pandora (UK female)</option>
+            <option value="draco">Draco (UK male)</option>
           </select>
         </div>
 
@@ -49,13 +49,13 @@
           <label class="text-gray-700 dark:text-gray-300 mb-1 font-medium">Bot 1 Voice</label>
           <select id="bot1VoiceSelect"
             class="bg-white dark:bg-gray-700 text-gray-800 dark:text-white rounded-md px-3 py-2 text-sm border border-gray-300 dark:border-gray-600">
-            <option value="af_heart">Heart (US female)</option>
-            <option value="af_bella">Bella (US female)</option>
-            <option value="af_nova">Nova (US female)</option>
-            <option value="am_michael">Michael (US male)</option>
-            <option value="am_adam">Adam (US male)</option>
-            <option value="bf_emma">Emma (UK female)</option>
-            <option value="bm_george">George (UK male)</option>
+            <option value="thalia">Thalia (female)</option>
+            <option value="luna">Luna (female)</option>
+            <option value="andromeda">Andromeda (female)</option>
+            <option value="orion">Orion (male)</option>
+            <option value="arcas">Arcas (male)</option>
+            <option value="pandora">Pandora (UK female)</option>
+            <option value="draco">Draco (UK male)</option>
           </select>
         </div>
 
@@ -64,13 +64,13 @@
           <label class="text-gray-700 dark:text-gray-300 mb-1 font-medium">Bot 2 Voice</label>
           <select id="bot2VoiceSelect"
             class="bg-white dark:bg-gray-700 text-gray-800 dark:text-white rounded-md px-3 py-2 text-sm border border-gray-300 dark:border-gray-600">
-            <option value="af_heart">Heart (US female)</option>
-            <option value="af_bella">Bella (US female)</option>
-            <option value="af_nova">Nova (US female)</option>
-            <option value="am_michael">Michael (US male)</option>
-            <option value="am_adam">Adam (US male)</option>
-            <option value="bf_emma">Emma (UK female)</option>
-            <option value="bm_george">George (UK male)</option>
+            <option value="thalia">Thalia (female)</option>
+            <option value="luna">Luna (female)</option>
+            <option value="andromeda">Andromeda (female)</option>
+            <option value="orion">Orion (male)</option>
+            <option value="arcas">Arcas (male)</option>
+            <option value="pandora">Pandora (UK female)</option>
+            <option value="draco">Draco (UK male)</option>
           </select>
         </div>
       </div>
@@ -278,7 +278,7 @@ I'm sorry, but I can't assist with that.
 
       assignRandomVoices() {
         // Get all available voices
-        const availableVoices = ['af_heart', 'af_bella', 'af_nova', 'am_michael', 'am_adam', 'bf_emma', 'bm_george'];
+        const availableVoices = ['thalia', 'luna', 'andromeda', 'orion', 'arcas', 'pandora', 'draco'];
 
         // Shuffle the voices
         const shuffledVoices = this.shuffleArray([...availableVoices]);
@@ -376,7 +376,7 @@ I'm sorry, but I can't assist with that.
           return this.bot2VoiceSelect.value;
         } else {
           // Fallback voice
-          return 'af_heart';
+          return 'thalia';
         }
       }
 
@@ -543,7 +543,7 @@ I'm sorry, but I can't assist with that.
         if (nextIndex < this.lines.length) this.loadAudio(nextIndex);
       }
 
-      // Speech is a relay audio job (Kokoro); it can take from half a minute to minutes.
+      // Speech is a relay audio job (Aura, English only); it takes a few seconds.
       async generateAudio(line, voice, index) {
         const { signal } = this.controller;
         line.isLoading = true;
@@ -552,7 +552,7 @@ I'm sorry, but I can't assist with that.
         try {
           const relay = window.flareRelay;
           if (!relay) throw new Error('The relay client (../shared/relay-client.js) could not be loaded.');
-          const handle = await relay.startJob('audio', { model: 'colab-kokoro-tts', prompt: line.content, voice, format: 'mp3' }, { signal });
+          const handle = await relay.startJob('audio', { model: 'workers-ai/@cf/deepgram/aura-2-en', prompt: line.content, voice }, { signal });
           const job = await relay.waitForJob(handle, { signal });
           if (!job.artifacts?.length) throw new Error('The audio job returned no file.');
           const blob = await relay.fetchArtifact(job.artifacts[0].id, { signal });
@@ -576,7 +576,8 @@ I'm sorry, but I can't assist with that.
 
       showAudioError(error) {
         const hints = {
-          missing_api_key: 'This site is not registered with the relay. Open the page with #api_key=rk_...',
+          missing_api_key: 'The relay does not allow speech without a key on this site. Open the page with #api_key=rk_...',
+          QUOTA_EXHAUSTED: "Today's speech allowance is used up. It resets at 00:00 UTC.",
           origin_not_allowed: 'This site is not registered with the relay. Open the page with #api_key=rk_...',
           invalid_api_key: 'The saved relay key was rejected.'
         };

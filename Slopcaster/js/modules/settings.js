@@ -146,7 +146,7 @@ window.slopcaster.settings = {
      */
     assignRandomVoices() {
         const ui = window.slopcaster.ui;
-        const availableVoices = ['af_heart', 'af_bella', 'af_nova', 'am_michael', 'am_adam', 'bf_emma', 'bm_george'];
+        const availableVoices = ['thalia', 'luna', 'andromeda', 'orion', 'arcas', 'pandora', 'draco'];
         const shuffledVoices = ui.shuffleArray([...availableVoices]);
         
         document.getElementById('userVoiceSelect').value = shuffledVoices[0];

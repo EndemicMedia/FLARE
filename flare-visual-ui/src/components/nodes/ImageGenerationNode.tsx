@@ -11,8 +11,8 @@ import { FiImage, FiChevronDown, FiChevronRight, FiX } from 'react-icons/fi';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
 import { useHandleContextMenu } from '../../contexts/HandleContextMenuContext';
 import type { ImageGenerationNodeData } from '../../types/nodes';
-import { fetchImageModels } from '../../services/modelService';
-import { resolveImageModel, clampDimension, clampSeed } from '../../engine/imageGeneration';
+import { fetchImageModels, imageModelOption, type ImageModelOption } from '../../services/modelService';
+import { resolveImageModel, DEFAULT_IMAGE_MODEL, clampDimension, clampSeed } from '../../engine/imageGeneration';
 import { cancelNode } from '../../utils/runController';
 import '../../styles/nodes.css';
 
@@ -41,11 +41,12 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
     const height = data.height ?? 1024;
     const model = resolveImageModel(data.model);
     const hasInput = useFlareWorkflowStore((state) => state.edges.some((e) => e.target === id));
-    const [models, setModels] = useState<string[]>(['auto']);
+    const [models, setModels] = useState<ImageModelOption[]>([]);
+    const { sizable, seedable } = imageModelOption(models, model);
 
     useEffect(() => {
         let active = true;
-        fetchImageModels().then((ids) => active && setModels(ids));
+        fetchImageModels().then((list) => active && setModels(list));
         return () => {
             active = false;
         };
@@ -102,7 +103,7 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                         onMouseDown={stopPropagation}
                         className="node-select"
                     >
-                        {(models.includes(model) ? models : [...models, model]).map((m) => (
+                        {(models.some((m) => m.id === model) ? models.map((m) => m.id) : [...models.map((m) => m.id), model]).map((m) => (
                             <option key={m} value={m}>
                                 {m}
                             </option>
@@ -111,6 +112,7 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                 </div>
 
                 {/* Size Presets */}
+                {sizable ? (
                 <div className="node-section">
                     <label className="node-label">Size</label>
                     <div className="size-presets">
@@ -127,8 +129,12 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                         ))}
                     </div>
                 </div>
+                ) : (
+                    <p className="node-label">This model renders at a fixed size.</p>
+                )}
 
                 {/* Advanced Options */}
+                {(sizable || seedable) && (
                 <div className="node-section advanced-section">
                     <button
                         className="advanced-toggle"
@@ -141,7 +147,7 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
 
                     {showAdvanced && (
                         <div className="advanced-params">
-                            {/* Custom Size */}
+                            {sizable && (
                             <div className="param-row size-inputs">
                                 <div className="size-input-group">
                                     <label className="param-label">Width</label>
@@ -172,8 +178,9 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                                     />
                                 </div>
                             </div>
+                            )}
 
-                            {/* Seed */}
+                            {seedable && (
                             <div className="param-row">
                                 <label className="param-label">🎲 Seed (optional)</label>
                                 <input
@@ -186,10 +193,11 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                                     className="param-input"
                                 />
                             </div>
-
+                            )}
                         </div>
                     )}
                 </div>
+                )}
 
                 {/* Image Preview */}
                 {data.imageUrl && (
@@ -206,7 +214,7 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                 {/* Status Indicator */}
                 {data.status === 'running' && (
                     <div className="node-status running">
-                        ⏳ Generating image (this can take minutes)...
+                        ⏳ {model === DEFAULT_IMAGE_MODEL ? 'Generating image...' : 'Generating image (this can take minutes)...'}
                         <button type="button" onClick={() => cancelNode(id)} onMouseDown={stopPropagation}>
                             Cancel
                         </button>

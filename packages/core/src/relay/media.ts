@@ -40,6 +40,8 @@ export interface Job {
   artifacts?: JobArtifact[];
   error?: { code?: string; message?: string } | null;
   progress?: unknown;
+  /** Failures of earlier tries, present once the relay is retrying. */
+  attempt_errors?: Array<{ code?: string; message?: string }>;
 }
 
 export interface WaitOptions {
@@ -127,6 +129,16 @@ export async function waitForJob(
         throw new FlareApiError({
           code: job.error?.code ?? (job.status === 'failed' ? 'job_failed' : 'job_cancelled'),
           message: job.error?.message ?? `The job ${job.status}`,
+          model: job.model ?? handle.model,
+        });
+      }
+      // A used-up daily allowance will not recover during the relay's retries.
+      const spent = job.attempt_errors?.find((e) => e.code === 'QUOTA_EXHAUSTED');
+      if (spent) {
+        cancelJob(httpClient, provider, handle.id).catch(() => {});
+        throw new FlareApiError({
+          code: 'QUOTA_EXHAUSTED',
+          message: spent.message ?? 'The daily allowance of this model is used up',
           model: job.model ?? handle.model,
         });
       }

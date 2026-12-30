@@ -2,23 +2,20 @@
 /**
  * One image as a relay media job: submit, poll, return its public URL.
  */
-import { createRelayClient, FlareApiError } from '../../packages/core/dist/index.js';
+import { apiConfig, createRelayClient, supportedSettings, usableImageModel, FlareApiError } from '../../packages/core/dist/index.js';
 
 export async function generateRelayImage(params, context, waitOptions = {}) {
-  const { prompt, model, width, height, seed } = params;
+  const { prompt, model: wanted = apiConfig.relay.imageModel, width, height, seed } = params;
   // The relay's image models work in steps of 16 pixels.
   const snap = (side) => Math.round(side / 16) * 16;
   const client = createRelayClient({ provider: context.provider, httpClient: context.httpClient });
 
-  const body = {
-    prompt,
-    ...(model && { model }),
-    width: snap(width),
-    height: snap(height),
-    ...(seed !== undefined && { seed }),
-    // Gives a URL that can be embedded without the key.
-    publish: true
-  };
+  const settings = { width: snap(width), height: snap(height), ...(seed !== undefined && { seed }) };
+  const listed = wanted === 'auto' ? [] : await client.listMediaModels();
+  const model = usableImageModel(listed, wanted, prompt);
+  const accepted = supportedSettings(listed, model, settings);
+  // `publish` gives a URL that can be embedded without the key.
+  const body = { prompt, model, ...accepted, publish: true };
   const handle = await client.startJob('image', body, { signal: waitOptions.signal });
   const job = await client.waitForJob(handle, waitOptions);
 
@@ -30,11 +27,12 @@ export async function generateRelayImage(params, context, waitOptions = {}) {
   return {
     success: true,
     imageUrl,
-    model: job.model ?? handle.model ?? model ?? 'auto',
+    model: job.model ?? handle.model ?? model,
     prompt,
+    // Absent when the model renders at its own size.
     width: body.width,
     height: body.height,
-    seed,
+    seed: body.seed,
     provider: 'relay'
   };
 }

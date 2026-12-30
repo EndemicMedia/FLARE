@@ -15,7 +15,7 @@ export async function executeFlareCommand(
 
 export type { FlareExecutionResult, ModelQueryResult, ParsedFlareCommand, PostProcessingCommand } from '@flare/core';
 export { parseFlareCommand, validateParsedCommand, postProcessingCommands } from '@flare/core';
-export { generateImage, clampDimension, clampSeed, type ImageGenerationOptions } from './imageGeneration';
+export { generateImage, DEFAULT_IMAGE_MODEL, clampDimension, clampSeed, type ImageGenerationOptions } from './imageGeneration';
 export { getApiKey, setApiKey, clearApiKey } from './apiKey';
 export { describeError } from './errorMessage';
 export type { EngineOptions } from './provider';

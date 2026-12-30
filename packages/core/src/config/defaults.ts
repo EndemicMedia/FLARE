@@ -7,6 +7,8 @@ export const apiConfig = {
     baseUrl: 'https://llm.endemicmedia.com',
     chatEndpoint: '/v1/chat/completions',
     defaultModel: 'auto',
+    /** Seconds instead of the minutes `auto` can take on a shared GPU. */
+    imageModel: 'workers-ai/@cf/black-forest-labs/flux-1-schnell',
     timeout: 120000,
   },
   retry: {

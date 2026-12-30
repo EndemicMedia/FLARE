@@ -33,4 +33,4 @@ Then open `/llm-comparison-tool/`. Keyless requests are only accepted from regis
 
 ## Other pages
 
-- `tts-player.html` reads a sample conversation aloud using relay audio jobs (Kokoro). A line can take from half a minute to several minutes.
+- `tts-player.html` reads a sample conversation aloud using relay audio jobs (Aura 2 on Workers AI, English only). A line takes a few seconds; the relay's daily Workers AI allowance is small and shared.

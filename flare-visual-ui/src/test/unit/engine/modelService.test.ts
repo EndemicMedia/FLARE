@@ -26,6 +26,10 @@ describe('model service', () => {
       status: 200,
       data: { data: [{ id: 'img', endpoints: ['/v1/image'] }, { id: 'tts', endpoints: ['/v1/audio'] }] },
     }));
-    expect(await fetchImageModels(client)).toEqual(['auto', 'img']);
+    expect((await fetchImageModels(client)).map((m) => m.id)).toEqual([
+      'workers-ai/@cf/black-forest-labs/flux-1-schnell',
+      'auto',
+      'img',
+    ]);
   });
 });

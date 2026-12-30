@@ -51,7 +51,19 @@ export class MockRelay {
       case '/v1/models':
         return { json: { data: [{ id: 'auto', owned_by: 'relay' }, { id: 'glm-5.3', owned_by: 'zai' }] } };
       case '/v1/media/models':
-        return { json: { data: [{ id: 'img-model', endpoints: ['/v1/image'], modality: 'image' }] } };
+        return {
+          json: {
+            data: [
+              { id: 'img-model', endpoints: ['/v1/image'], modality: 'image' },
+              {
+                id: 'workers-ai/@cf/black-forest-labs/flux-1-schnell',
+                endpoints: ['/v1/image'],
+                modality: 'image',
+                params: { prompt: {}, steps: {} },
+              },
+            ],
+          },
+        };
       case '/v1/chat/completions':
         return answer(`Answer from ${call.body.model}`);
       case '/v1/image':

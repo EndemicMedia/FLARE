@@ -4,6 +4,7 @@
 import { fallbackModelIds, type HttpClient, type ModelInfo } from '@flare/core';
 import { createUiRelayClient } from '../engine/provider';
 import { logger } from '../utils/logger';
+import { DEFAULT_IMAGE_MODEL } from '../engine/imageGeneration';
 
 export interface ModelOption {
   id: string;
@@ -70,17 +71,35 @@ export async function fetchAvailableModels(httpClient?: HttpClient): Promise<Mod
   return FALLBACK_MODELS;
 }
 
-/** Ids for the image node; 'auto' is always first. */
-export async function fetchImageModels(httpClient?: HttpClient): Promise<string[]> {
+export interface ImageModelOption {
+  id: string;
+  /** False when the model renders at a fixed size. */
+  sizable: boolean;
+  seedable: boolean;
+}
+
+const takes = (id: string, params?: object): ImageModelOption =>
+  id === DEFAULT_IMAGE_MODEL && !params
+    ? { id, sizable: false, seedable: false }
+    : { id, sizable: !params || 'width' in params, seedable: !params || 'seed' in params };
+
+/** Models for the image node: the default first, then 'auto'. */
+export async function fetchImageModels(httpClient?: HttpClient): Promise<ImageModelOption[]> {
+  const first = [DEFAULT_IMAGE_MODEL, 'auto'];
   try {
-    const models = await shared(httpClient).listMediaModels();
-    const ids = models.filter((m) => m.endpoints.includes('/v1/image')).map((m) => m.id);
-    return ['auto', ...ids.filter((id) => id !== 'auto')];
+    const models = (await shared(httpClient).listMediaModels()).filter((m) => m.endpoints.includes('/v1/image'));
+    const listed = new Map(models.map((m) => [m.id, m.params]));
+    const ids = [...first, ...models.map((m) => m.id).filter((id) => !first.includes(id))];
+    return ids.map((id) => takes(id, listed.get(id)));
   } catch (error) {
     logger.warn('Failed to fetch image models:', error);
-    return ['auto'];
+    return first.map((id) => takes(id));
   }
 }
+
+/** What to show before the list arrives, or for a model it does not name. */
+export const imageModelOption = (models: ImageModelOption[], id: string): ImageModelOption =>
+  models.find((m) => m.id === id) ?? takes(id);
 
 export function getModelById(models: ModelOption[], modelId: string): ModelOption | undefined {
   return models.find((m) => m.id === modelId);

@@ -35,6 +35,7 @@ import { getLayoutedElements } from './utils/autoLayout';
 import { validateConnection } from './utils/connectionValidator';
 import { ExecutionMonitor } from './components/ExecutionMonitor';
 import type { FlareNode } from './types/nodes';
+import { DEFAULT_IMAGE_MODEL } from './engine/imageGeneration';
 
 // Cast helpers: ReactFlow callbacks hand back raw Node objects, but the store
 // works with FlareNode (Node narrowed to our NodeType/NodeData unions).
@@ -149,7 +150,7 @@ function App() {
       type: 'imageGeneration',
       position: { x: Math.random() * 200 + 400, y: Math.random() * 200 + 300 },
       data: {
-        model: 'auto',
+        model: DEFAULT_IMAGE_MODEL,
         width: 1024,
         height: 1024,
       },

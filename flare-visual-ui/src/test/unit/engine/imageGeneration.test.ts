@@ -4,9 +4,12 @@ import { clearApiKey } from '../../../engine/apiKey';
 import { mockHttp, failure, type Call } from './mockHttp';
 
 const BASE = 'https://llm.endemicmedia.com';
+const FLUX = 'workers-ai/@cf/black-forest-labs/flux-1-schnell';
+const mediaModels = { data: [{ id: FLUX, modality: 'image', endpoints: ['/v1/image'], params: { prompt: {}, steps: {} } }] };
 
 function relay(status: 'succeeded' | 'failed' = 'succeeded') {
   return mockHttp((call: Call) => {
+    if (call.url === `${BASE}/v1/media/models`) return { status: 200, data: mediaModels };
     if (call.url === `${BASE}/v1/image`) return { status: 202, data: { id: 'mj_1', poll_url: '/v1/media/jobs/mj_1' } };
     if (call.url === `${BASE}/v1/media/jobs/mj_1`) {
       return {
@@ -32,7 +35,7 @@ describe('generateImage', () => {
 
   it('starts a job, polls it and downloads the artifact without a key', async () => {
     const { client, calls } = relay();
-    const url = generateImage({ prompt: ' a cat ', model: 'flux', width: 1000, height: 5000, seed: 4 }, { httpClient: client });
+    const url = generateImage({ prompt: ' a cat ', model: 'auto', width: 1000, height: 5000, seed: 4 }, { httpClient: client });
     await vi.runAllTimersAsync();
 
     await expect(url).resolves.toBe('blob:image');
@@ -45,9 +48,36 @@ describe('generateImage', () => {
     expect(calls.every((c) => !('Authorization' in c.headers))).toBe(true);
   });
 
+  it('defaults to the fast model, also for old model names, and omits size and seed', async () => {
+    for (const model of [undefined, 'flux']) {
+      const { client, calls } = relay();
+      const url = generateImage({ prompt: 'x', model, width: 1280, height: 720, seed: 1 }, { httpClient: client });
+      await vi.runAllTimersAsync();
+      await url;
+      expect(calls.find((c) => c.url === `${BASE}/v1/image`)?.body).toEqual({ prompt: 'x', model: FLUX });
+    }
+  });
+
+  it('uses auto when the default model is not offered or the prompt is too long for it', async () => {
+    const limited = { ...mediaModels.data[0], params: { prompt: { max_length: 5 } } };
+    for (const data of [[], [limited]]) {
+      const { client, calls } = mockHttp((call: Call) => {
+        if (call.url === `${BASE}/v1/media/models`) return { status: 200, data: { data } };
+        if (call.url === `${BASE}/v1/image`) return { status: 202, data: { id: 'mj_1' } };
+        if (call.url === `${BASE}/v1/media/jobs/mj_1`)
+          return { status: 200, data: { id: 'mj_1', status: 'succeeded', artifacts: [{ id: 'art_1' }] } };
+        return { status: 200, data: new Blob(['x']) };
+      });
+      const url = generateImage({ prompt: 'a long prompt' }, { httpClient: client });
+      await vi.runAllTimersAsync();
+      await url;
+      expect(calls.find((c) => c.url === `${BASE}/v1/image`)?.body).toMatchObject({ model: 'auto', width: 1024 });
+    }
+  });
+
   it('sends a negative seed as 0', async () => {
     const { client, calls } = relay();
-    const url = generateImage({ prompt: 'x', seed: -3 }, { httpClient: client });
+    const url = generateImage({ prompt: 'x', model: 'auto', seed: -3 }, { httpClient: client });
     await vi.runAllTimersAsync();
     await url;
     expect(calls[0].body).toMatchObject({ seed: 0 });
@@ -79,7 +109,7 @@ describe('generateImage', () => {
     const { client, calls } = relay();
     const controller = new AbortController();
     const assertion = expect(
-      generateImage({ prompt: 'x' }, { httpClient: client, signal: controller.signal })
+      generateImage({ prompt: 'x', model: 'auto' }, { httpClient: client, signal: controller.signal })
     ).rejects.toMatchObject({ name: 'AbortError' });
     await vi.advanceTimersByTimeAsync(0);
     controller.abort();

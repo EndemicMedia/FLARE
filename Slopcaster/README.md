@@ -37,7 +37,7 @@ npx http-server .
 
 Relay models come from `GET /v1/models`. To use your own key, open the page with `#api_key=rk_...`; it is saved in this browser only.
 
-Text-to-speech runs as relay audio jobs (Kokoro), one per bot line, generated ahead of playback. A line can take from half a minute to several minutes.
+Text-to-speech runs as relay audio jobs (Aura 2 on Workers AI, English only), one per bot line, generated ahead of playback. A line takes a few seconds; the relay's daily Workers AI allowance is small and shared.
 
 `code.html` is the same page as `index.html`, kept for old links.
 

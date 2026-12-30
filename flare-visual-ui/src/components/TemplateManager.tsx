@@ -4,6 +4,7 @@ import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
 import type { WorkflowData } from '../utils/workflowPersistence';
 import { logger } from '../utils/logger';
 import { checkGraph, stripRuntimeState } from '../utils/sanitizeWorkflow';
+import { DEFAULT_IMAGE_MODEL } from '../engine/imageGeneration';
 
 const TEMPLATES_STORAGE_KEY = 'flare_templates';
 
@@ -115,7 +116,7 @@ const PRESET_TEMPLATES: StoredTemplate[] = [
       version: '1.0.0',
       nodes: [
         { id: 'pi-in',  type: 'textInput',       position: { x: 20, y: 280 }, data: { text: 'A beautiful sunset over mountains', placeholder: 'Enter image prompt...' } },
-        { id: 'pi-gen', type: 'imageGeneration',  position: { x: 458, y: 280 }, data: { model: 'auto', width: 1024, height: 1024 } },
+        { id: 'pi-gen', type: 'imageGeneration',  position: { x: 458, y: 280 }, data: { model: DEFAULT_IMAGE_MODEL, width: 1024, height: 1024 } },
         { id: 'pi-out', type: 'output',            position: { x: 895, y: 280 }, data: { displayMode: 'text', content: null } },
       ],
       edges: [
