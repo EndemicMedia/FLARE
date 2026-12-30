@@ -13,15 +13,24 @@
     "./parser": {
       "import": "./dist/parser/index.js",
       "types": "./dist/parser/index.d.ts"
+    },
+    "./relay": {
+      "import": "./dist/relay/index.js",
+      "types": "./dist/relay/index.d.ts"
+    },
+    "./relay-client": {
+      "import": "./dist/relay-client.js",
+      "types": "./dist/relay/index.d.ts"
     }
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && esbuild src/relay/index.ts --bundle --format=esm --target=es2020 --outfile=dist/relay-client.js",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "devDependencies": {
     "@types/node": "^26.0.1",
+    "esbuild": "^0.27.7",
     "typescript": "^5.9.3",
     "vitest": "^3.2.6"
   },

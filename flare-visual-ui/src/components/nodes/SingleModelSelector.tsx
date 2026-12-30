@@ -1,7 +1,7 @@
 /**
  * Single Model Selector Component
  * 
- * Searchable dropdown for selecting a SINGLE AI model from Pollinations API.
+ * Searchable dropdown for selecting a single model from the relay.
  */
 
 import { memo, useState, useEffect, useRef } from 'react';
@@ -89,6 +89,9 @@ export const SingleModelSelector = memo(function SingleModelSelector({
                         />
                         <span className="model-name">{currentModel.name}</span>
                     </div>
+                ) : selectedModel ? (
+                    // Saved workflows can name a model the list does not have.
+                    <span className="model-name">{selectedModel}</span>
                 ) : (
                     <span className="placeholder">Select a model...</span>
                 )}

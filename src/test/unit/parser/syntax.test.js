@@ -95,18 +95,9 @@ describe('FLARE Parser - Syntax Tests', () => {
       expect(result.command).to.equal('Complex prompt with "quotes", symbols: @#$%^&*()');
     });
 
-    it('should warn about unknown parameters', () => {
-      const consoleSpy = {
-        warnings: []
-      };
-      const originalWarn = console.warn;
-      console.warn = (msg) => consoleSpy.warnings.push(msg);
-
+    it('should reject unknown parameters', () => {
       const command = '{ flare model:openai unknown:value `Test unknown param` }';
-      const result = parseFlareCommand(command);
-
-      expect(consoleSpy.warnings.some(w => w.includes('Unknown FLARE parameter: unknown'))).to.be.true;
-      console.warn = originalWarn;
+      expect(() => parseFlareCommand(command)).to.throw('Unknown FLARE parameter: unknown');
     });
   });
 

@@ -8,6 +8,7 @@
 import { useEffect, useCallback } from 'react';
 import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
 import { logger } from '../utils/logger';
+import { cancelRun } from '../utils/runController';
 
 interface KeyboardShortcutsOptions {
     onExecute?: () => void;
@@ -92,8 +93,9 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
         // Reset execution: Escape
         if (lowerKey === 'escape') {
             event.preventDefault();
+            cancelRun();
             resetExecution();
-            logger.debug('Keyboard: Reset execution');
+            logger.debug('Keyboard: Cancel and reset execution');
         }
     }, [nodes, edges, removeNode, removeEdge, resetExecution, undo, redo, canUndo, canRedo, options]);
 

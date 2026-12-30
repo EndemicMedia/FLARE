@@ -16,7 +16,13 @@ Use **simple-routing** when you want a stripped-down bot-vs-bot conversation wit
 
 ## Usage
 
-Open `index.html` directly in a browser — no build step or server required.
+The page imports `../shared/relay-client.js`, so it must be served over HTTP with that bundle next to it (the deploy workflow provides it). Locally, from the repository root:
+
+```bash
+(cd packages/core && npm ci && npm run build)
+mkdir -p shared && cp packages/core/dist/relay-client.js shared/
+npx http-server .
+```
 
 1. Optionally open **Settings** to change system prompts and pick a model.
 2. Type a topic or opening question.
@@ -27,10 +33,10 @@ Open `index.html` directly in a browser — no build step or server required.
 
 | Provider | Default | Requires account |
 |---|---|---|
-| Pollinations.ai | ✅ | No |
+| Relay (`llm.endemicmedia.com`) | Yes | Keyless where the site is registered, otherwise a relay key |
 | Puter | No | Yes (free) |
 
-Pollinations models are fetched dynamically from `https://text.pollinations.ai/models` on first use. The API endpoint for chat completions is `https://text.pollinations.ai/` (OpenAI-compatible streaming format).
+Relay models come from `GET /v1/models`; chat is streamed from `POST /v1/chat/completions`. To use your own key, open the page with `#api_key=rk_...`; it is saved in this browser only.
 
 ## File Structure
 
@@ -41,4 +47,4 @@ simple-routing/
 
 ## Local Setup
 
-No dependencies to install. Open `index.html` in a modern browser.
+See Usage above.

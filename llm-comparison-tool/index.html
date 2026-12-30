@@ -6,25 +6,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- Primary SEO and Sharing Information -->
     <title>LLM Model Comparison by EndemicMedia</title>
-    <meta name="description" content="Compare large language models (LLMs) easily with Pollinations' models.">
-    <meta name="keywords" content="LLM, comparison tool, Pollinations.ai, AI models, benchmarking">
-    <meta name="author" content="Pollinations.ai">
+    <meta name="description" content="Compare large language models (LLMs) easily side by side through the EndemicMedia relay.">
+    <meta name="keywords" content="LLM, comparison tool, AI models, benchmarking">
+    <meta name="author" content="EndemicMedia">
 
     <!-- Open Graph (Facebook, LinkedIn) -->
-    <meta property="og:title" content="LLM Model Comparison for Pollinations.ai">
+    <meta property="og:title" content="LLM Model Comparison by EndemicMedia">
     <meta property="og:description"
         content="Compare the performance of large language models like GPT, LLaMA, DeepSeek R1 and more.">
-    <meta property="og:image"
-        content="https://image.pollinations.ai/prompt/og%3Aimage%20sharing%20thumbnail%20for%20AI%20LLM%20comparison%20tool?enhance=true&nologo=true&model=flux">
     <meta property="og:url" content="https://endemicmedia.github.io/FLARE/llm-comparison-tool/">
     <meta property="og:type" content="website">
 
     <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="LLM Model Comparison Tool">
     <meta name="twitter:description" content="Find the best large language model for your needs. Real-time results!">
-    <meta name="twitter:image"
-        content="https://image.pollinations.ai/prompt/og%3Aimage%20sharing%20thumbnail%20for%20AI%20LLM%20comparison%20tool?enhance=true&nologo=true&model=flux">
 
     <!-- Additional sharing metadata -->
     <meta property="whatsapp:description" content="Compare AI models intuitively!">
@@ -40,8 +36,16 @@
             darkMode: 'class'
         }
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@4.3.0/marked.min.js"
+        integrity="sha384-QsSpx6a0USazT7nK7w8qXDgpSAPhFsb2XtpoLFQ5+X2yFN6hvCKnwEzN8M5FWaJb" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js"
+        integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL" crossorigin="anonymous"></script>
+    <!-- Shared relay client (built from packages/core). Saves #api_key=, then uses the saved key or goes keyless. -->
+    <script type="module">
+        import * as relayModule from '../shared/relay-client.js';
+        window.flareRelayModule = relayModule;
+        window.flareRelay = relayModule.createBrowserRelayClient();
+    </script>
     <style>
         .markdown-content code {
             background-color: #f4f4f4;
@@ -397,7 +401,7 @@
                 <!-- Title and Credit -->
                 <div class="col-span-12 md:col-span-7 lg:col-span-8">
                     <h1 class="text-xl md:text-2xl font-bold text-gray-800 dark:text-white">
-                        Pollinations.ai Model Comparison
+                        LLM Model Comparison
                         <a href="https://github.com/EndemicMedia/FLARE"
                             class="block md:inline text-sm text-orange-400 dark:text-orange-400">
                             by EndemicMedia
@@ -423,8 +427,8 @@
                         <!-- BYOP Button -->
                         <button id="byop-btn"
                             class="bg-purple-500 hover:bg-purple-600 dark:bg-purple-600 dark:hover:bg-purple-700 text-white px-2 py-1 rounded text-xs"
-                            title="Bring Your Own Pollen - Use your API key">
-                            🌸 BYOP
+                            title="Use your own relay key">
+                            🔑 Key
                         </button>
 
                         <!-- Timeout Dropdown -->
@@ -517,31 +521,6 @@
                                         class="text-sm font-medium text-gray-700 dark:text-gray-300 w-12 flex-shrink-0 text-right">0.7</span>
                                 </div>
 
-                                <!-- Top P -->
-                                <div class="flex items-center space-x-3">
-                                    <label for="top-p-slider"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-16 flex-shrink-0 flex items-center">
-                                        Top-P:
-                                        <span class="param-info">
-                                            i
-                                            <span class="tooltip">
-                                                Limits token selection to top cumulative probability.<br><br>
-                                                Lower values = only most likely words.<br>
-                                                Higher values = more word choices available.
-                                                <span class="tooltip-example">
-                                                    <strong>0.1:</strong> "The sky turned orange and red."<br>
-                                                    <strong>1.0:</strong> "The heavens blazed crimson magnificently."
-                                                </span>
-                                                <span class="tooltip-default">Default: 1.0</span>
-                                            </span>
-                                        </span>
-                                    </label>
-                                    <input type="range" id="top-p-slider" min="0" max="1" step="0.05" value="1"
-                                        class="flex-grow h-3 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700" />
-                                    <span id="top-p-value"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-12 flex-shrink-0 text-right">1.0</span>
-                                </div>
-
                                 <!-- Max Tokens -->
                                 <div class="flex items-center space-x-3">
                                     <label for="max-tokens-slider"
@@ -561,164 +540,12 @@
                                             </span>
                                         </span>
                                     </label>
-                                    <input type="range" id="max-tokens-slider" min="50" max="4000" step="50" value="500"
+                                    <input type="range" id="max-tokens-slider" min="50" max="4000" step="50" value="1000"
                                         class="flex-grow h-3 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700" />
                                     <span id="max-tokens-value"
                                         class="text-sm font-medium text-gray-700 dark:text-gray-300 w-12 flex-shrink-0 text-right">500</span>
                                 </div>
 
-                                <!-- Seed -->
-                                <div class="flex items-center space-x-3">
-                                    <label for="seed-slider"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-16 flex-shrink-0 flex items-center">
-                                        Seed:
-                                        <span class="param-info">
-                                            i
-                                            <span class="tooltip">
-                                                Controls randomness seed for reproducibility.<br><br>
-                                                Same seed + parameters = same response.<br>
-                                                Set to 0 for random output each time.
-                                                <span class="tooltip-example">
-                                                    <strong>0:</strong> Different response each time<br>
-                                                    <strong>1234:</strong> Always same response
-                                                </span>
-                                                <span class="tooltip-default">Default: random (0)</span>
-                                            </span>
-                                        </span>
-                                    </label>
-                                    <input type="range" id="seed-slider" min="0" max="9999" step="1" value="0"
-                                        class="flex-grow h-3 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700" />
-                                    <span id="seed-value"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-12 flex-shrink-0 text-right">rand</span>
-                                </div>
-
-                                <!-- Frequency Penalty -->
-                                <div class="flex items-center space-x-3">
-                                    <label for="frequency-penalty-slider"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-16 flex-shrink-0 flex items-center">
-                                        Freq:
-                                        <span class="param-info">
-                                            i
-                                            <span class="tooltip">
-                                                Reduces word repetition based on frequency.<br><br>
-                                                Higher values discourage using same words.<br>
-                                                Useful to avoid repetitive writing.
-                                                <span class="tooltip-example">
-                                                    <strong>0.0:</strong> "The blue blue sky was very blue."<br>
-                                                    <strong>2.0:</strong> "The azure sky was quite cerulean."
-                                                </span>
-                                                <span class="tooltip-default">Default: 0.0 (off)</span>
-                                            </span>
-                                        </span>
-                                    </label>
-                                    <input type="range" id="frequency-penalty-slider" min="0" max="2" step="0.1"
-                                        value="0"
-                                        class="flex-grow h-3 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700" />
-                                    <span id="frequency-penalty-value"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-12 flex-shrink-0 text-right">0.0</span>
-                                </div>
-
-                                <!-- Presence Penalty -->
-                                <div class="flex items-center space-x-3">
-                                    <label for="presence-penalty-slider"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-16 flex-shrink-0 flex items-center">
-                                        Pres:
-                                        <span class="param-info">
-                                            i
-                                            <span class="tooltip">
-                                                Encourages discussing new topics.<br><br>
-                                                Penalizes already-mentioned words.<br>
-                                                Pushes model toward fresh ideas.
-                                                <span class="tooltip-example">
-                                                    <strong>0.0:</strong> "The sunset was beautiful, beautiful..."<br>
-                                                    <strong>2.0:</strong> "The sunset was beautiful, then gorgeous..."
-                                                </span>
-                                                <span class="tooltip-default">Default: 0.0 (off)</span>
-                                            </span>
-                                        </span>
-                                    </label>
-                                    <input type="range" id="presence-penalty-slider" min="0" max="2" step="0.1"
-                                        value="0"
-                                        class="flex-grow h-3 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700" />
-                                    <span id="presence-penalty-value"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-12 flex-shrink-0 text-right">0.0</span>
-                                </div>
-
-                                <!-- Repetition Penalty -->
-                                <div class="flex items-center space-x-3">
-                                    <label for="repetition-penalty-slider"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-16 flex-shrink-0 flex items-center">
-                                        Rep:
-                                        <span class="param-info">
-                                            i
-                                            <span class="tooltip">
-                                                Alternative repetition control (open models).<br><br>
-                                                Penalizes repeated tokens differently.<br>
-                                                Similar to frequency penalty, different math.
-                                                <span class="tooltip-example">
-                                                    <strong>0.0:</strong> "So beautiful, so very beautiful."<br>
-                                                    <strong>2.0:</strong> "Beautiful, stunning, magnificent."
-                                                </span>
-                                                <span class="tooltip-default">Default: 0.0 (off)</span>
-                                            </span>
-                                        </span>
-                                    </label>
-                                    <input type="range" id="repetition-penalty-slider" min="0" max="2" step="0.1"
-                                        value="0"
-                                        class="flex-grow h-3 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700" />
-                                    <span id="repetition-penalty-value"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-12 flex-shrink-0 text-right">0.0</span>
-                                </div>
-
-                                <!-- Top K -->
-                                <div class="flex items-center space-x-3">
-                                    <label for="top-k-slider"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-16 flex-shrink-0 flex items-center">
-                                        Top-K:
-                                        <span class="param-info">
-                                            i
-                                            <span class="tooltip">
-                                                Limits selection to K most likely tokens.<br><br>
-                                                Lower values = more focused output.<br>
-                                                Set to 0 to disable filtering.
-                                                <span class="tooltip-example">
-                                                    <strong>10:</strong> "The sun sets beautifully daily."<br>
-                                                    <strong>100:</strong> "The sun descends magnificently."
-                                                </span>
-                                                <span class="tooltip-default">Default: off (0)</span>
-                                            </span>
-                                        </span>
-                                    </label>
-                                    <input type="range" id="top-k-slider" min="0" max="100" step="1" value="0"
-                                        class="flex-grow h-3 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700" />
-                                    <span id="top-k-value"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-12 flex-shrink-0 text-right">off</span>
-                                </div>
-
-                                <!-- Min P -->
-                                <div class="flex items-center space-x-3">
-                                    <label for="min-p-slider"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-16 flex-shrink-0 flex items-center">
-                                        Min-P:
-                                        <span class="param-info">
-                                            i
-                                            <span class="tooltip">
-                                                Minimum probability threshold for tokens.<br><br>
-                                                Higher values = more confident choices.<br>
-                                                Filters out unlikely words.
-                                                <span class="tooltip-example">
-                                                    <strong>0.0:</strong> "Perhaps maybe possibly uncertain."<br>
-                                                    <strong>0.2:</strong> "Clearly definitely certain."
-                                                </span>
-                                                <span class="tooltip-default">Default: 0.0 (off)</span>
-                                            </span>
-                                        </span>
-                                    </label>
-                                    <input type="range" id="min-p-slider" min="0" max="1" step="0.05" value="0"
-                                        class="flex-grow h-3 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700" />
-                                    <span id="min-p-value"
-                                        class="text-sm font-medium text-gray-700 dark:text-gray-300 w-12 flex-shrink-0 text-right">0.00</span>
-                                </div>
                             </div>
 
                             <!-- Reset Button -->
@@ -825,112 +652,59 @@
                 </svg>
             </button>
 
-            <h2 class="text-2xl font-bold text-gray-800 dark:text-white mb-4">🌸 Bring Your Own Pollen</h2>
+            <h2 class="text-2xl font-bold text-gray-800 dark:text-white mb-4">🔑 Relay API key</h2>
 
-            <div class="mb-4">
-                <p class="text-gray-700 dark:text-gray-300 mb-2">Current API Key Status:</p>
-                <div id="api-key-status" class="bg-gray-100 dark:bg-gray-700 p-3 rounded-lg">
-                    <div class="flex items-center justify-between">
-                        <span id="key-display"
-                            class="font-mono text-sm text-gray-600 dark:text-gray-400">Loading...</span>
-                        <span id="key-type-badge" class="text-xs px-2 py-1 rounded"></span>
-                    </div>
-                    <div id="balance-display" class="text-sm text-gray-500 dark:text-gray-400 mt-2"></div>
-                </div>
+            <div id="key-status" class="bg-gray-100 dark:bg-gray-700 p-3 rounded-lg mb-4 font-mono text-sm text-gray-600 dark:text-gray-400"></div>
+
+            <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">
+                Optional. Without a key this page calls the relay as a registered browser app. A relay key
+                starts with <code>rk_</code> and is stored only in this browser.
+            </p>
+            <div class="flex space-x-2 mb-3">
+                <input type="password" id="manual-api-key" placeholder="rk_..." autocomplete="off"
+                    class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
+                <button id="save-api-key-btn"
+                    class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg transition duration-300">
+                    Save
+                </button>
             </div>
-
-            <div class="space-y-4">
-                <div>
-                    <h3 class="font-semibold text-gray-800 dark:text-white mb-2">Option 1: Use Pollinations OAuth
-                        (Recommended)</h3>
-                    <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">
-                        Connect your Pollinations account to use your own pollen balance. This creates a temporary API
-                        key for this app.
-                    </p>
-                    <button id="oauth-connect-btn"
-                        class="bg-purple-500 hover:bg-purple-600 text-white px-4 py-2 rounded-lg transition duration-300 w-full">
-                        Connect with Pollinations
-                    </button>
-                </div>
-
-                <div class="border-t border-gray-300 dark:border-gray-600 pt-4">
-                    <h3 class="font-semibold text-gray-800 dark:text-white mb-2">Option 2: Enter Your API Key</h3>
-                    <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">
-                        Already have an API key? Enter it below. Get one at <a href="https://enter.pollinations.ai"
-                            target="_blank" class="text-blue-500 hover:underline">enter.pollinations.ai</a>
-                    </p>
-                    <div class="flex space-x-2 mb-3">
-                        <input type="text" id="manual-api-key" placeholder="pk_... or sk_..."
-                            class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" />
-                        <button id="save-api-key-btn"
-                            class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg transition duration-300">
-                            Save
-                        </button>
-                    </div>
-                    <button id="clear-api-key-btn"
-                        class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg transition duration-300 w-full">
-                        🗑️ Clear My API Key from Browser
-                    </button>
-                </div>
-
-                <div class="border-t border-gray-300 dark:border-gray-600 pt-4">
-                    <button id="reset-api-key-btn"
-                        class="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg transition duration-300 w-full">
-                        Reset to Default Key
-                    </button>
-                </div>
-            </div>
-
-            <div class="mt-4 p-3 bg-blue-50 dark:bg-blue-900 rounded-lg">
-                <p class="text-xs text-blue-800 dark:text-blue-200">
-                    <strong>Why BYOP?</strong> With your own API key, you pay for your usage directly. No API costs for
-                    the app developer, and you control your spending.
-                </p>
-            </div>
+            <button id="clear-api-key-btn"
+                class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg transition duration-300 w-full">
+                🗑️ Clear my key from this browser
+            </button>
         </div>
     </div>
 
     <script>
-        const MODELS_URL = 'https://gen.pollinations.ai/v1/models';
-        const CHAT_URL = 'https://gen.pollinations.ai/v1/chat/completions';
         const MAX_PROMPT_HISTORY = 20; // Maximum number of prompts to store
         var SYSTEM_PROMPTS
 
-        // Encoded default API key (obfuscated for basic protection)
-        const _k = 'R3FOWmUzWU1ZT1dUNTZOZl9rcA==';
-
-        // Decode the API key
-        function _d(e) {
-            try {
-                return atob(e).split('').reverse().join('');
-            } catch (err) {
-                console.error('Key decode error');
-                return '';
-            }
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, c =>
+                ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
         }
 
-        const DEFAULT_API_KEY = _d(_k);
+        // Model output is untrusted: it only reaches innerHTML through DOMPurify.
+        function renderMarkdown(text) {
+            // No images or other embeds: they would make the browser call hosts named by the model.
+            if (window.marked && window.DOMPurify) return DOMPurify.sanitize(marked.parse(String(text)), { FORBID_TAGS: ['img', 'picture', 'source', 'video', 'audio', 'track', 'svg', 'style'], FORBID_ATTR: ['src', 'srcset', 'poster', 'background', 'style'] });
+            return escapeHtml(text).replace(/\n/g, '<br>');
+        }
 
-        // Get API key from URL hash (BYOP) or localStorage or use default
-        function getApiKey() {
-            // Check URL hash first (from BYOP redirect)
-            const urlParams = new URLSearchParams(window.location.hash.slice(1));
-            const hashApiKey = urlParams.get('api_key');
-            if (hashApiKey) {
-                // Store in localStorage and clear from URL
-                localStorage.setItem('userApiKey', hashApiKey);
-                window.location.hash = '';
-                return hashApiKey;
+        function describeRelayError(error) {
+            switch (error.code) {
+                case 'missing_api_key':
+                case 'origin_not_allowed':
+                    return 'The relay refused this request: this site is not registered, or add your relay key (Key button).';
+                case 'invalid_api_key':
+                    return 'The saved relay key was rejected. Clear or replace it (Key button).';
+                case 'rate_limited':
+                    return `Rate limited${error.retryAfterMs ? `, retry in ${Math.ceil(error.retryAfterMs / 1000)} s` : ''}.`;
+                case 'daily_cap_exceeded':
+                    return 'The daily limit is used up.';
+                default:
+                    return error.message;
             }
-
-            // Check localStorage for user's API key
-            const storedKey = localStorage.getItem('userApiKey');
-            if (storedKey) {
-                return storedKey;
-            }
-
-            // Fall back to default key
-            return DEFAULT_API_KEY;
         }
 
         // Matrix mode state
@@ -996,152 +770,19 @@
             return allModels.filter(model => !disabledModels.has(model.name));
         }
 
-        // Parameter validation cache
-        const modelParameterLimits = new Map();
-
-        // Parameter support mapping - defines which parameters each model supports
-        function getModelSupportedParameters(modelName) {
-            // Default support for most OpenAI-compatible models
-            const defaultSupport = {
-                temperature: true,
-                top_p: true,
-                max_tokens: true,
-                seed: true,
-                frequency_penalty: true,
-                presence_penalty: true,
-                repetition_penalty: false,
-                top_k: false,
-                min_p: false
-            };
-
-            // Model-specific overrides
-            const modelSupport = {
-                // OpenAI models support standard parameters
-                'openai': defaultSupport,
-                'openai-fast': defaultSupport,
-                'openai-large': defaultSupport,
-                'claude': defaultSupport,
-                'claude-fast': defaultSupport,
-                'claude-large': defaultSupport,
-
-                // Gemini models - limited support
-                'gemini': {
-                    ...defaultSupport,
-                    frequency_penalty: false,
-                    presence_penalty: false,
-                    seed: false
-                },
-                'gemini-fast': {
-                    ...defaultSupport,
-                    frequency_penalty: false,
-                    presence_penalty: false,
-                    seed: false
-                },
-                'gemini-large': {
-                    ...defaultSupport,
-                    frequency_penalty: false,
-                    presence_penalty: false,
-                    seed: false
-                },
-
-                // DeepSeek and open models often support top_k and repetition_penalty
-                'deepseek': {
-                    ...defaultSupport,
-                    repetition_penalty: true,
-                    top_k: true
-                },
-                'qwen-coder': {
-                    ...defaultSupport,
-                    repetition_penalty: true,
-                    top_k: true
-                },
-                'mistral': {
-                    ...defaultSupport,
-                    top_k: true
-                },
-
-                // Perplexity models
-                'perplexity-fast': defaultSupport,
-                'perplexity-reasoning': defaultSupport,
-
-                // Other models
-                'grok': defaultSupport,
-                'kimi': defaultSupport,
-                'nova-fast': defaultSupport,
-                'glm': {
-                    ...defaultSupport,
-                    repetition_penalty: true,
-                    top_k: true
+        // Matrix mode compares temperature and max_tokens, the two parameters the relay client sends.
+        function generateParameterMatrix() {
+            const combinations = [];
+            for (const maxTokens of [500, 1000, 2000, 4000]) {
+                for (const temperature of [0, 0.3, 0.7, 1.0, 1.5]) {
+                    combinations.push({
+                        temperature,
+                        max_tokens: maxTokens,
+                        displayLabel: `T=${temperature.toFixed(1)} max=${maxTokens}`
+                    });
                 }
-            };
-
-            return modelSupport[modelName] || defaultSupport;
-        }
-
-        // Parameter matrix generation
-        function generateParameterMatrix(modelName) {
-            // Get cached limits or use conservative defaults (most models support temp up to 1.0)
-            const limits = modelParameterLimits.get(modelName) || {
-                tempMin: 0.0, tempMax: 1.0, topPMin: 0.1, topPMax: 1.0
-            };
-
-            // If model only supports defaults, create a single-cell matrix
-            if (limits.useDefaults) {
-                return [{
-                    temperature: 1.0,
-                    top_p: 1.0,
-                    displayLabel: `Default Only`,
-                    useDefaults: true
-                }];
             }
-
-            // Define focused parameter combinations for manageable matrix size
-            const parameterCombinations = [
-                // Core temperature/top-p variations (baseline)
-                { temp: 0.0, topP: 1.0, presP: 0, freqP: 0, label: "T=0.0 P=1.0" },
-                { temp: 0.3, topP: 0.7, presP: 0, freqP: 0, label: "T=0.3 P=0.7" },
-                { temp: 0.5, topP: 1.0, presP: 0, freqP: 0, label: "T=0.5 P=1.0" },
-                { temp: 0.7, topP: 0.4, presP: 0, freqP: 0, label: "T=0.7 P=0.4" },
-                { temp: 1.0, topP: 1.0, presP: 0, freqP: 0, label: "T=1.0 P=1.0" },
-
-                // Presence penalty variations
-                { temp: 0.7, topP: 1.0, presP: -2, freqP: 0, label: "T=0.7 PP=-2" },
-                { temp: 0.7, topP: 1.0, presP: -1, freqP: 0, label: "T=0.7 PP=-1" },
-                { temp: 0.7, topP: 1.0, presP: 1, freqP: 0, label: "T=0.7 PP=+1" },
-                { temp: 0.7, topP: 1.0, presP: 2, freqP: 0, label: "T=0.7 PP=+2" },
-
-                // Frequency penalty variations  
-                { temp: 0.7, topP: 1.0, presP: 0, freqP: -2, label: "T=0.7 FP=-2" },
-                { temp: 0.7, topP: 1.0, presP: 0, freqP: -1, label: "T=0.7 FP=-1" },
-                { temp: 0.7, topP: 1.0, presP: 0, freqP: 1, label: "T=0.7 FP=+1" },
-                { temp: 0.7, topP: 1.0, presP: 0, freqP: 2, label: "T=0.7 FP=+2" },
-
-                // Combined penalty effects
-                { temp: 0.5, topP: 1.0, presP: 1, freqP: 1, label: "T=0.5 PP+FP=+1" },
-                { temp: 0.5, topP: 1.0, presP: -1, freqP: -1, label: "T=0.5 PP+FP=-1" },
-                { temp: 0.7, topP: 0.7, presP: 2, freqP: 1, label: "T=0.7 PP=+2 FP=+1" },
-                { temp: 0.3, topP: 0.4, presP: -1, freqP: 1, label: "T=0.3 PP=-1 FP=+1" },
-
-                // High creativity + penalties
-                { temp: 1.0, topP: 0.7, presP: 1, freqP: 0, label: "T=1.0 P=0.7 PP=+1" },
-                { temp: 1.0, topP: 1.0, presP: 0, freqP: 2, label: "T=1.0 FP=+2" },
-
-                // Conservative + penalties
-                { temp: 0.1, topP: 0.1, presP: 1, freqP: 1, label: "Conservative+Penalties" },
-                { temp: 0.0, topP: 0.4, presP: 2, freqP: 0, label: "T=0 P=0.4 PP=+2" }
-            ];
-
-            // Filter combinations based on model limits and convert to expected format
-            return parameterCombinations
-                .filter(combo => combo.temp >= limits.tempMin && combo.temp <= limits.tempMax)
-                .filter(combo => combo.topP >= limits.topPMin && combo.topP <= limits.topPMax)
-                .map(combo => ({
-                    temperature: combo.temp,
-                    top_p: combo.topP,
-                    presence_penalty: combo.presP,
-                    frequency_penalty: combo.freqP,
-                    displayLabel: combo.label
-                }));
+            return combinations;
         }
 
         // Mode switching functions
@@ -1170,24 +811,18 @@
         }
 
         function updateHeaderForMatrixMode() {
-            const titleElement = document.querySelector('h1');
-            const limits = modelParameterLimits.get(selectedModel);
-            const subtitle = limits?.useDefaults
-                ? 'Default Parameters Only'
-                : 'Parameter Matrix: Temperature, Top-P, Presence & Frequency Penalties';
-
-            titleElement.innerHTML = `
+            document.querySelector('h1').innerHTML = `
                 <span class="cursor-pointer" onclick="exitMatrixMode()">[← Back to Multi-Model]</span>
                 <br>
-                <span class="text-lg">${selectedModel}</span> Parameter Matrix
-                <span class="block text-sm text-gray-500 dark:text-gray-400 font-normal">${subtitle}</span>
+                <span class="text-lg">${escapeHtml(selectedModel)}</span> Parameter Matrix
+                <span class="block text-sm text-gray-500 dark:text-gray-400 font-normal">Temperature and max tokens</span>
             `;
         }
 
         function updateHeaderForMultiMode() {
             const titleElement = document.querySelector('h1');
             titleElement.innerHTML = `
-                Pollinations.ai Model Comparison 
+                LLM Model Comparison 
                 <a href="https://github.com/EndemicMedia/FLARE" class="block md:inline text-sm text-orange-400 dark:text-orange-400">
                     by EndemicMedia
                 </a>
@@ -1357,189 +992,47 @@
         // Model parameter controls
         const temperatureSlider = document.getElementById('temperature-slider');
         const temperatureValue = document.getElementById('temperature-value');
-        const topPSlider = document.getElementById('top-p-slider');
-        const topPValue = document.getElementById('top-p-value');
         const maxTokensSlider = document.getElementById('max-tokens-slider');
         const maxTokensValue = document.getElementById('max-tokens-value');
-        const seedSlider = document.getElementById('seed-slider');
-        const seedValue = document.getElementById('seed-value');
-        const frequencyPenaltySlider = document.getElementById('frequency-penalty-slider');
-        const frequencyPenaltyValue = document.getElementById('frequency-penalty-value');
-        const presencePenaltySlider = document.getElementById('presence-penalty-slider');
-        const presencePenaltyValue = document.getElementById('presence-penalty-value');
-        const repetitionPenaltySlider = document.getElementById('repetition-penalty-slider');
-        const repetitionPenaltyValue = document.getElementById('repetition-penalty-value');
-        const topKSlider = document.getElementById('top-k-slider');
-        const topKValue = document.getElementById('top-k-value');
-        const minPSlider = document.getElementById('min-p-slider');
-        const minPValue = document.getElementById('min-p-value');
-
         // Update temperature display
         temperatureSlider.addEventListener('input', () => {
             temperatureValue.textContent = parseFloat(temperatureSlider.value).toFixed(1);
             localStorage.setItem('modelTemperature', temperatureSlider.value);
         });
 
-        // Update top-p display
-        topPSlider.addEventListener('input', () => {
-            topPValue.textContent = parseFloat(topPSlider.value).toFixed(2);
-            localStorage.setItem('modelTopP', topPSlider.value);
-        });
-
-        // Update max tokens display
+        // Update max-tokens display
         maxTokensSlider.addEventListener('input', () => {
             maxTokensValue.textContent = maxTokensSlider.value;
             localStorage.setItem('modelMaxTokens', maxTokensSlider.value);
         });
 
-        // Update seed display
-        seedSlider.addEventListener('input', () => {
-            const seedVal = parseInt(seedSlider.value);
-            seedValue.textContent = seedVal === 0 ? 'rand' : seedVal;
-            localStorage.setItem('modelSeed', seedSlider.value);
-        });
-
-        // Update frequency penalty display
-        frequencyPenaltySlider.addEventListener('input', () => {
-            frequencyPenaltyValue.textContent = parseFloat(frequencyPenaltySlider.value).toFixed(1);
-            localStorage.setItem('modelFrequencyPenalty', frequencyPenaltySlider.value);
-        });
-
-        // Update presence penalty display
-        presencePenaltySlider.addEventListener('input', () => {
-            presencePenaltyValue.textContent = parseFloat(presencePenaltySlider.value).toFixed(1);
-            localStorage.setItem('modelPresencePenalty', presencePenaltySlider.value);
-        });
-
-        // Update repetition penalty display
-        repetitionPenaltySlider.addEventListener('input', () => {
-            repetitionPenaltyValue.textContent = parseFloat(repetitionPenaltySlider.value).toFixed(1);
-            localStorage.setItem('modelRepetitionPenalty', repetitionPenaltySlider.value);
-        });
-
-        // Update top-k display
-        topKSlider.addEventListener('input', () => {
-            const topKVal = parseInt(topKSlider.value);
-            topKValue.textContent = topKVal === 0 ? 'off' : topKVal;
-            localStorage.setItem('modelTopK', topKSlider.value);
-        });
-
-        // Update min-p display
-        minPSlider.addEventListener('input', () => {
-            minPValue.textContent = parseFloat(minPSlider.value).toFixed(2);
-            localStorage.setItem('modelMinP', minPSlider.value);
-        });
-
         // Load saved parameter values
         function loadSavedParameters() {
             const savedTemp = localStorage.getItem('modelTemperature');
-            const savedTopP = localStorage.getItem('modelTopP');
             const savedMaxTokens = localStorage.getItem('modelMaxTokens');
-            const savedSeed = localStorage.getItem('modelSeed');
-            const savedFreqPenalty = localStorage.getItem('modelFrequencyPenalty');
-            const savedPresPenalty = localStorage.getItem('modelPresencePenalty');
-            const savedRepPenalty = localStorage.getItem('modelRepetitionPenalty');
-            const savedTopK = localStorage.getItem('modelTopK');
-            const savedMinP = localStorage.getItem('modelMinP');
-
             if (savedTemp) {
                 temperatureSlider.value = savedTemp;
                 temperatureValue.textContent = parseFloat(savedTemp).toFixed(1);
-            }
-            if (savedTopP) {
-                topPSlider.value = savedTopP;
-                topPValue.textContent = parseFloat(savedTopP).toFixed(2);
             }
             if (savedMaxTokens) {
                 maxTokensSlider.value = savedMaxTokens;
                 maxTokensValue.textContent = savedMaxTokens;
             }
-            if (savedSeed) {
-                seedSlider.value = savedSeed;
-                const seedVal = parseInt(savedSeed);
-                seedValue.textContent = seedVal === 0 ? 'rand' : seedVal;
-            }
-            if (savedFreqPenalty) {
-                frequencyPenaltySlider.value = savedFreqPenalty;
-                frequencyPenaltyValue.textContent = parseFloat(savedFreqPenalty).toFixed(1);
-            }
-            if (savedPresPenalty) {
-                presencePenaltySlider.value = savedPresPenalty;
-                presencePenaltyValue.textContent = parseFloat(savedPresPenalty).toFixed(1);
-            }
-            if (savedRepPenalty) {
-                repetitionPenaltySlider.value = savedRepPenalty;
-                repetitionPenaltyValue.textContent = parseFloat(savedRepPenalty).toFixed(1);
-            }
-            if (savedTopK) {
-                topKSlider.value = savedTopK;
-                const topKVal = parseInt(savedTopK);
-                topKValue.textContent = topKVal === 0 ? 'off' : topKVal;
-            }
-            if (savedMinP) {
-                minPSlider.value = savedMinP;
-                minPValue.textContent = parseFloat(savedMinP).toFixed(2);
-            }
         }
 
-        // Load saved parameters on page load
         loadSavedParameters();
+        maxTokensValue.textContent = maxTokensSlider.value;
 
         // Reset parameters to defaults
         const parametersResetBtn = document.getElementById('parameters-reset-btn');
 
         function resetParametersToDefaults() {
-            // Default values
-            const defaults = {
-                temperature: 0.7,
-                topP: 1.0,
-                maxTokens: 500,
-                seed: 0,
-                frequencyPenalty: 0,
-                presencePenalty: 0,
-                repetitionPenalty: 0,
-                topK: 0,
-                minP: 0
-            };
-
-            // Update sliders
-            temperatureSlider.value = defaults.temperature;
-            temperatureValue.textContent = defaults.temperature.toFixed(1);
-
-            topPSlider.value = defaults.topP;
-            topPValue.textContent = defaults.topP.toFixed(2);
-
-            maxTokensSlider.value = defaults.maxTokens;
-            maxTokensValue.textContent = defaults.maxTokens;
-
-            seedSlider.value = defaults.seed;
-            seedValue.textContent = 'rand';
-
-            frequencyPenaltySlider.value = defaults.frequencyPenalty;
-            frequencyPenaltyValue.textContent = defaults.frequencyPenalty.toFixed(1);
-
-            presencePenaltySlider.value = defaults.presencePenalty;
-            presencePenaltyValue.textContent = defaults.presencePenalty.toFixed(1);
-
-            repetitionPenaltySlider.value = defaults.repetitionPenalty;
-            repetitionPenaltyValue.textContent = defaults.repetitionPenalty.toFixed(1);
-
-            topKSlider.value = defaults.topK;
-            topKValue.textContent = 'off';
-
-            minPSlider.value = defaults.minP;
-            minPValue.textContent = defaults.minP.toFixed(2);
-
-            // Update localStorage
-            localStorage.setItem('modelTemperature', defaults.temperature);
-            localStorage.setItem('modelTopP', defaults.topP);
-            localStorage.setItem('modelMaxTokens', defaults.maxTokens);
-            localStorage.setItem('modelSeed', defaults.seed);
-            localStorage.setItem('modelFrequencyPenalty', defaults.frequencyPenalty);
-            localStorage.setItem('modelPresencePenalty', defaults.presencePenalty);
-            localStorage.setItem('modelRepetitionPenalty', defaults.repetitionPenalty);
-            localStorage.setItem('modelTopK', defaults.topK);
-            localStorage.setItem('modelMinP', defaults.minP);
+            temperatureSlider.value = 0.7;
+            temperatureValue.textContent = '0.7';
+            maxTokensSlider.value = 1000;
+            maxTokensValue.textContent = '1000';
+            localStorage.setItem('modelTemperature', '0.7');
+            localStorage.setItem('modelMaxTokens', '1000');
         }
 
         parametersResetBtn.addEventListener('click', resetParametersToDefaults);
@@ -1589,34 +1082,14 @@
         });
 
         async function fetchModels() {
-            console.log('Fetching models...');
+            const toCard = (m) => ({ name: m.id, ownedBy: m.ownedBy, contextWindow: m.contextWindow });
+            if (!window.flareRelay) return [];
             try {
-                const apiKey = getApiKey();
-                const response = await axios.get(
-                    'https://gen.pollinations.ai/text/models',
-                    {
-                        headers: { 'Authorization': `Bearer ${apiKey}` }
-                    }
-                );
-                console.log('Models API response:', response);
-
-                // /text/models returns array directly with full model details including pricing
-                let models = [];
-                if (Array.isArray(response.data)) {
-                    models = response.data;
-                    console.log('Fetched models count:', models.length);
-                } else {
-                    console.warn('Models API returned unexpected data:', response.data);
-                }
-
-                models.forEach((model, idx) => {
-                    console.log(`Model[${idx}]:`, model);
-                });
-
-                return models;
+                return (await window.flareRelay.listModels()).map(toCard);
             } catch (error) {
                 console.error('Error fetching models:', error);
-                return [];
+                alert(`Could not load the model list, showing the routing aliases only. ${describeRelayError(error)}`);
+                return window.flareRelayModule.fallbackModelIds.map(id => ({ name: id, ownedBy: 'relay' }));
             }
         }
 
@@ -1629,85 +1102,21 @@
             };
         }
 
-        function calculatePollenCost(usage, pricing) {
-            if (!usage || !pricing || !pricing.promptTextTokens) return null;
-
-            const promptTokens = usage.prompt_tokens || 0;
-            const cachedTokens = usage.prompt_tokens_details?.cached_tokens || 0;
-            const completionTokens = usage.completion_tokens || 0;
-
-            const uncachedPromptTokens = promptTokens - cachedTokens;
-
-            let cost = 0;
-
-            // Calculate uncached prompt token cost
-            cost += uncachedPromptTokens * pricing.promptTextTokens;
-
-            // Calculate cached prompt token cost if available
-            if (pricing.promptCachedTokens && cachedTokens > 0) {
-                cost += cachedTokens * pricing.promptCachedTokens;
-            }
-
-            // Calculate completion token cost
-            if (pricing.completionTextTokens) {
-                cost += completionTokens * pricing.completionTextTokens;
-            }
-
-            return cost;
-        }
-
-        function formatPollenCost(cost) {
-            if (cost === null || cost === undefined) return '';
-            if (cost === 0) return '0 🌸';
-
-            // For very small numbers, use exponential notation or many decimals
-            if (cost < 0.0000000001) return cost.toExponential(2) + ' 🌸';
-            if (cost < 0.000001) return cost.toFixed(10) + ' 🌸';
-            if (cost < 0.001) return cost.toFixed(8) + ' 🌸';
-            if (cost < 1) return cost.toFixed(6) + ' 🌸';
-            return cost.toFixed(4) + ' 🌸';
-        }
-
         function getModelInfoTooltip(model) {
-            const capabilities = [];
+            const context = model.contextWindow ? `${(model.contextWindow / 1000).toFixed(0)}K tokens` : 'Unknown';
+            return `<div class="font-semibold mb-1">${escapeHtml(model.name)}</div>
+                <div class="text-xs">Provider: ${escapeHtml(model.ownedBy)}</div>
+                <div class="text-xs">📏 Context: ${context}</div>`;
+        }
 
-            // Input modalities
-            if (model.input_modalities?.includes('image')) capabilities.push('👁️ Vision');
-            if (model.input_modalities?.includes('audio')) capabilities.push('🎙️ Audio In');
-
-            // Output modalities  
-            if (model.output_modalities?.includes('audio')) capabilities.push('🔊 Audio Out');
-
-            // Features
-            if (model.tools) capabilities.push('🔧 Tools');
-            if (model.reasoning) capabilities.push('🧠 Reasoning');
-
-            // Context window
-            const contextWindow = model.context_window ? `${(model.context_window / 1000).toFixed(0)}K tokens` : 'Unknown';
-
-            // Pricing
-            const pricing = model.pricing || {};
-            const promptCost = pricing.promptTextTokens ? (pricing.promptTextTokens * 1000000).toFixed(2) : 'N/A';
-            const completionCost = pricing.completionTextTokens ? (pricing.completionTextTokens * 1000000).toFixed(2) : 'N/A';
-
-            let tooltip = `<div class="font-semibold mb-1">${model.name}</div>`;
-
-            if (model.description) {
-                tooltip += `<div class="text-xs mb-2">${model.description}</div>`;
-            }
-
-            if (capabilities.length > 0) {
-                tooltip += `<div class="text-xs mb-1">${capabilities.join(' • ')}</div>`;
-            }
-
-            tooltip += `<div class="text-xs">📏 Context: ${contextWindow}</div>`;
-            tooltip += `<div class="text-xs">💰 Input: ${promptCost}/M • Output: ${completionCost}/M</div>`;
-
-            if (model.paid_only) {
-                tooltip += `<div class="text-xs text-purple-400 mt-1">💎 Paid Only</div>`;
-            }
-
-            return tooltip;
+        function formatStats(result) {
+            const stats = calculateTextStatistics(result.text);
+            const usage = result.usage || {};
+            return `${result.duration}ms | ${stats.characters}chr | ${stats.words}w
+                <br><span class="text-xs text-gray-400">
+                ${Number(usage.prompt_tokens) || 0} + ${Number(usage.completion_tokens) || 0} = ${Number(usage.total_tokens) || 0} tks
+                </span>
+                <br><span class="text-xs text-gray-400">${escapeHtml(result.model)}</span>`;
         }
 
         function getSystemPrompt(context) { return SYSTEM_PROMPTS[context] }
@@ -1791,186 +1200,36 @@
         }
 
 
-        async function queryModel(model, prompt, retryCount = 0, abortSignal = null, parameterOverride = null) {
-            const MAX_RETRIES = 3;
-            const RETRY_DELAY = 1000; // 1 second initial delay
+        // Retries for network errors, rate limits and gateway errors happen in the relay client.
+        async function queryModel(model, prompt, abortSignal = null, parameters = {}) {
+            const startTime = performance.now();
+            const systemContext = document.getElementById('system-context').value;
+            const timeout = AbortSignal.timeout(parseInt(document.getElementById('timeout-dropdown').value, 10));
 
             try {
-                const systemContextSelect = document.getElementById('system-context');
-                if (!systemContextSelect) {
-                    throw new Error('System context select not found');
-                }
-                const systemContext = systemContextSelect.value;
-
-                const startTime = performance.now();
-                const timeoutDropdown = document.getElementById('timeout-dropdown');
-                if (!timeoutDropdown) {
-                    throw new Error('Timeout dropdown not found');
-                }
-                const timeoutValue = parseInt(timeoutDropdown.value, 10);
-
-                // Get model parameters from UI controls or override
-                let temperature, topP, maxTokens, seed, presencePenalty, frequencyPenalty, repetitionPenalty, topK, minP;
-
-                // For models that only support defaults, don't override parameters
-                if (parameterOverride?.useDefaults) {
-                    temperature = parseFloat(temperatureSlider.value);
-                    topP = parseFloat(topPSlider.value);
-                    maxTokens = parseInt(maxTokensSlider.value);
-                    const seedVal = parseInt(seedSlider.value);
-                    seed = seedVal === 0 ? undefined : seedVal;
-                    presencePenalty = parseFloat(presencePenaltySlider.value);
-                    frequencyPenalty = parseFloat(frequencyPenaltySlider.value);
-                    repetitionPenalty = parseFloat(repetitionPenaltySlider.value);
-                    const topKVal = parseInt(topKSlider.value);
-                    topK = topKVal === 0 ? undefined : topKVal;
-                    minP = parseFloat(minPSlider.value);
-                } else {
-                    temperature = parameterOverride?.temperature ?? parseFloat(temperatureSlider.value);
-                    topP = parameterOverride?.top_p ?? parseFloat(topPSlider.value);
-                    maxTokens = parameterOverride?.max_tokens ?? parseInt(maxTokensSlider.value);
-                    const seedVal = parameterOverride?.seed ?? parseInt(seedSlider.value);
-                    seed = seedVal === 0 ? undefined : seedVal;
-                    presencePenalty = parameterOverride?.presence_penalty ?? parseFloat(presencePenaltySlider.value);
-                    frequencyPenalty = parameterOverride?.frequency_penalty ?? parseFloat(frequencyPenaltySlider.value);
-                    repetitionPenalty = parameterOverride?.repetition_penalty ?? parseFloat(repetitionPenaltySlider.value);
-                    const topKVal = parameterOverride?.top_k ?? parseInt(topKSlider.value);
-                    topK = topKVal === 0 ? undefined : topKVal;
-                    minP = parameterOverride?.min_p ?? parseFloat(minPSlider.value);
-                }
-
-                // Prepare the request body with model parameters
-                const requestBody = {
+                const system = getSystemPrompt(systemContext);
+                const result = await window.flareRelay.chat({
                     model: model.name,
                     messages: [
-                        {
-                            role: 'system',
-                            content: getSystemPrompt(systemContext)
-                        },
+                        ...(system ? [{ role: 'system', content: system }] : []),
                         { role: 'user', content: prompt }
-                    ]
-                };
-
-                // Check if this model has parameter restrictions
-                const limits = modelParameterLimits.get(model.name);
-
-                // Get supported parameters for this model
-                const supportedParams = getModelSupportedParameters(model.name);
-
-                // Only add parameters if model supports them
-                if (!limits?.useDefaults) {
-                    if (supportedParams.temperature) requestBody.temperature = temperature;
-                    if (supportedParams.top_p) requestBody.top_p = topP;
-                    if (supportedParams.max_tokens) requestBody.max_tokens = maxTokens;
-
-                    // Add penalty parameters if supported and non-default
-                    if (supportedParams.presence_penalty && presencePenalty !== 0) {
-                        requestBody.presence_penalty = presencePenalty;
-                    }
-                    if (supportedParams.frequency_penalty && frequencyPenalty !== 0) {
-                        requestBody.frequency_penalty = frequencyPenalty;
-                    }
-                    if (supportedParams.repetition_penalty && repetitionPenalty !== 0) {
-                        requestBody.repetition_penalty = repetitionPenalty;
-                    }
-
-                    // Add sampling parameters if supported and specified
-                    if (supportedParams.seed && seed !== undefined) {
-                        requestBody.seed = seed;
-                    }
-                    if (supportedParams.top_k && topK !== undefined) {
-                        requestBody.top_k = topK;
-                    }
-                    if (supportedParams.min_p && minP !== 0) {
-                        requestBody.min_p = minP;
-                    }
-                } else {
-                    console.log(`${model.name}: Using default parameters only (no temp/top_p sent)`);
-                }
-
-                // Send request
-                const apiKey = getApiKey();
-
-                const response = await axios.post(CHAT_URL, requestBody, {
-                    timeout: timeoutValue, // Use selected timeout value
-                    signal: abortSignal, // Add abort signal support
-                    headers: { 'Authorization': `Bearer ${apiKey}` }
-                });
-
-                const endTime = performance.now();
-                const duration = Math.round(endTime - startTime);
-
-                // Validate response structure
-                if (!response.data) {
-                    throw new Error('No response data received');
-                }
-
-                if (!response.data.choices || !Array.isArray(response.data.choices) || response.data.choices.length === 0) {
-                    console.error('Invalid response structure:', response.data);
-                    throw new Error('Invalid response: missing choices array');
-                }
-
-                if (!response.data.choices[0].message || !response.data.choices[0].message.content) {
-                    console.error('Invalid message structure:', response.data.choices[0]);
-                    throw new Error('Invalid response: missing message content');
-                }
+                    ],
+                    temperature: parameters.temperature ?? parseFloat(temperatureSlider.value),
+                    maxTokens: parameters.max_tokens ?? parseInt(maxTokensSlider.value, 10)
+                }, { signal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout });
 
                 return {
-                    text: response.data.choices[0].message.content,
-                    duration: duration,
-                    usage: response.data.usage || {},
-                    pricing: model.pricing || {}
+                    text: result.content,
+                    model: result.model,
+                    usage: result.usage || {},
+                    duration: Math.round(performance.now() - startTime)
                 };
             } catch (error) {
-                // Check if the error is due to cancellation
-                if (axios.isCancel(error)) {
-                    console.log('Request cancelled:', error.message);
-                    return { text: 'Request cancelled', duration: 0 };
-                }
-
                 console.error(`Error with ${model.name}:`, error);
-
-                // Handle parameter validation errors
-                if (error.response && error.response.data && error.response.data.details) {
-                    const errorMessage = error.response.data.details.error?.message || '';
-                    if (errorMessage.includes('temperature') || errorMessage.includes('top_p')) {
-                        console.log(`Parameter limits detected for ${model.name}:`, errorMessage);
-
-                        // Check if model only supports default values
-                        if (errorMessage.includes('Only the default') || errorMessage.includes('only support')) {
-                            // Model only supports defaults - cache immediately and retry without parameters
-                            modelParameterLimits.set(model.name, {
-                                tempMin: 1.0, tempMax: 1.0, topPMin: 1.0, topPMax: 1.0,
-                                useDefaults: true
-                            });
-
-                            // Retry immediately without parameters if we have retries left
-                            if (retryCount < MAX_RETRIES && !abortSignal?.aborted) {
-                                console.log(`Retrying ${model.name} without parameters - Attempt ${retryCount + 1}`);
-                                return queryModel(model, prompt, retryCount + 1, abortSignal, parameterOverride);
-                            }
-                        } else {
-                            // Cache more conservative limits
-                            modelParameterLimits.set(model.name, {
-                                tempMin: 0.0, tempMax: 1.0, topPMin: 0.1, topPMax: 1.0
-                            });
-                        }
-                    }
-                }
-
-                if (retryCount < MAX_RETRIES && !abortSignal?.aborted) {
-                    // Exponential backoff
-                    const delay = RETRY_DELAY * Math.pow(2, retryCount);
-                    await new Promise(resolve => setTimeout(resolve, delay));
-
-                    console.log(`Retrying ${model.name} - Attempt ${retryCount + 1}`);
-                    return queryModel(model, prompt, retryCount + 1, abortSignal, parameterOverride);
-                }
-
-                return {
-                    text: `Error after ${MAX_RETRIES} attempts: ${error.message}`,
-                    duration: Infinity
-                };
+                let message = describeRelayError(error);
+                if (abortSignal?.aborted) message = 'Request cancelled';
+                else if (timeout.aborted) message = 'Request timed out';
+                return { error: true, text: `Error: ${message}`, duration: Infinity };
             }
         }
 
@@ -1985,7 +1244,7 @@
 
             if (!models || !Array.isArray(models) || models.length === 0) {
                 console.warn('No models found or models is not an array:', models);
-                modelsContainer.innerHTML = '<div class="col-span-full text-center text-red-500">No models found. Please check the models API response in the console.</div>';
+                modelsContainer.innerHTML = '<div class="col-span-full text-center text-red-500">No models found. The relay client (../shared/relay-client.js) may be missing.</div>';
                 return [];
             }
 
@@ -1994,7 +1253,7 @@
                     console.warn(`Model at index ${idx} is missing or has no "name":`, model);
                     return;
                 }
-                console.log(`Rendering model card for: ${model.name}`);
+                const name = escapeHtml(model.name);
 
                 // Cache model data for tooltip
                 modelDataCache.set(model.name, model);
@@ -2005,12 +1264,9 @@
                 modelDiv.innerHTML = `
                     <div class="flex justify-between mb-2">
                         <div class="flex items-start space-x-2">
-                            <label class="text-gray-700 dark:text-gray-300 font-semibold text-sm cursor-pointer" onclick="event.stopPropagation(); enterMatrixMode('${model.name}')">${model.name}</label>
+                            <label class="text-gray-700 dark:text-gray-300 font-semibold text-sm cursor-pointer" >${name}</label>
                             <button 
                                 class="model-info-btn text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 relative group"
-                                onclick="event.stopPropagation()"
-                                onmouseenter="showModelTooltip(event, '${model.name}')"
-                                onmouseleave="hideModelTooltip()"
                                 title="Model details"
                             >
                                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2019,13 +1275,12 @@
                             </button>
                         </div>
                         <div class="flex items-start">
-                            <div id="model-stats-${model.name}" class="text-xs text-gray-500 dark:text-gray-400"></div>
+                            <div id="model-stats-${name}" class="text-xs text-gray-500 dark:text-gray-400"></div>
                             <div class="grid ml-2">
                                 <button
                                     class="fullscreen-btn hidden text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                                    data-model="${model.name}"
+                                    data-model="${name}"
                                     title="View fullscreen"
-                                    onclick="event.stopPropagation()"
                                     >
                                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
@@ -2033,9 +1288,8 @@
                                 </button>
                                 <button
                                     class="copy-btn hidden text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                                    data-model="${model.name}"
+                                    data-model="${name}"
                                     title="Copy model output"
-                                    onclick="event.stopPropagation()"
                                     >
                                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
@@ -2045,11 +1299,16 @@
                         </div>
                     </div>
                     <div
-                        id="model-${model.name}"
+                        id="model-${name}"
                         class="markdown-content w-full py-1 h-48 overflow-y-auto text-base dark:text-white"
                         placeholder="Model response will appear here..."
                     ></div>
                 `;
+
+                modelDiv.querySelector('label').addEventListener('click', () => enterMatrixMode(model.name));
+                const infoBtn = modelDiv.querySelector('.model-info-btn');
+                infoBtn.addEventListener('mouseenter', (event) => showModelTooltip(event, model.name));
+                infoBtn.addEventListener('mouseleave', hideModelTooltip);
 
                 // Add click handler to toggle model state
                 modelDiv.addEventListener('click', (e) => {
@@ -2361,7 +1620,6 @@
                     const fullscreenModelName = document.getElementById('fullscreen-model-name');
                     const fullscreenModelStats = document.getElementById('fullscreen-model-stats');
                     console.log('Opening fullscreen modal for model:', modelName);
-                    console.log('Model output:', modelOutput.innerHTML);
 
                     fullscreenModelName.textContent = modelNameLabel ? modelNameLabel.textContent : modelName;
                     fullscreenModelStats.innerHTML = modelStatsElement ? modelStatsElement.innerHTML : '';
@@ -2441,8 +1699,8 @@
                         const textarea = document.getElementById(`model-${model.name}`);
                         const statsElement = document.getElementById(`model-stats-${model.name}`);
 
-                        if (textarea && textarea.innerHTML === 'Loading...') {
-                            textarea.innerHTML = 'Cancelled';
+                        if (textarea && textarea.textContent === 'Loading...') {
+                            textarea.textContent = 'Cancelled';
                             textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-queued';
                             if (statsElement) statsElement.textContent = 'Cancelled';
                         }
@@ -2489,7 +1747,7 @@
                     const matrixContainer = textarea.closest('.matrix-card');
 
                     matrixContainer.classList.remove('fastest-model');
-                    textarea.innerHTML = 'Queued';
+                    textarea.textContent = 'Queued';
                     textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-queued';
                     statsElement.textContent = '';
                 });
@@ -2498,22 +1756,20 @@
                     const textarea = document.getElementById(`matrix-${idx}`);
                     const statsElement = document.getElementById(`matrix-stats-${idx}`);
 
-                    textarea.innerHTML = 'Loading...';
+                    textarea.textContent = 'Loading...';
                     textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-loading';
 
                     try {
-                        const result = await queryModel(selectedModelObj, prompt, 0, currentAbortController?.signal, combo);
+                        const result = await queryModel(selectedModelObj, prompt, currentAbortController?.signal, combo);
 
                         if (currentAbortController?.signal?.aborted) {
-                            textarea.innerHTML = 'Cancelled';
+                            textarea.textContent = 'Cancelled';
                             textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-queued';
                             return null;
                         }
 
-                        const markdownContent = marked.parse(result.text);
-
-                        if (result.text.startsWith('Error') || result.text === 'Request cancelled') {
-                            textarea.innerHTML = result.text;
+                        if (result.error) {
+                            textarea.textContent = result.text;
                             textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-error';
                             textarea.closest('.matrix-card').classList.add('opacity-50', 'grayscale');
                             statsElement.textContent = 'Error';
@@ -2521,7 +1777,7 @@
                             textarea.closest('.matrix-card').querySelector('.copy-btn').classList.add('hidden');
                             textarea.closest('.matrix-card').querySelector('.fullscreen-btn').classList.add('hidden');
                         } else {
-                            textarea.innerHTML = markdownContent;
+                            textarea.innerHTML = renderMarkdown(result.text);
                             textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-completed';
                             textarea.closest('.matrix-card').classList.remove('opacity-50', 'grayscale');
 
@@ -2531,22 +1787,12 @@
                             copyBtn.classList.remove('hidden');
                             fullscreenBtn.classList.remove('hidden');
 
-                            // Calculate and display text statistics
-                            const stats = calculateTextStatistics(result.text);
-                            const pollenCost = calculatePollenCost(result.usage, result.pricing);
-                            const costDisplay = pollenCost !== null ? `<br><span class="text-xs text-green-500">${formatPollenCost(pollenCost)}</span>` : '';
-
-                            statsElement.innerHTML = `
-                                ${result.duration}ms | ${stats.characters}chr | ${stats.words}w
-                                <br><span class="text-xs text-gray-400">
-                                ${result.usage.prompt_tokens || 0} + ${result.usage.completion_tokens || 0} = ${result.usage.total_tokens || 0} tks
-                                </span>${costDisplay}
-                            `;
+                            statsElement.innerHTML = formatStats(result);
 
                             matrixResults.push({ index: idx, duration: result.duration });
                         }
                     } catch (error) {
-                        textarea.innerHTML = `Error: ${error.message}`;
+                        textarea.textContent = `Error: ${error.message}`;
                         textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-error';
                         statsElement.textContent = 'Error retrieving stats';
                         matrixResults.push({ index: idx, duration: Infinity });
@@ -2614,11 +1860,11 @@
 
                     // Set initial state based on enabled/disabled
                     if (disabledModels.has(model.name)) {
-                        textarea.innerHTML = 'Disabled - Click card to enable';
+                        textarea.textContent = 'Disabled - Click card to enable';
                         textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-queued';
                         statsElement.textContent = '';
                     } else {
-                        textarea.innerHTML = 'Queued';
+                        textarea.textContent = 'Queued';
                         textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-queued';
                         statsElement.textContent = '';
                     }
@@ -2629,24 +1875,22 @@
                     const statsElement = document.getElementById(`model-stats-${model.name}`);
 
                     // Update status to loading
-                    textarea.innerHTML = 'Loading...';
+                    textarea.textContent = 'Loading...';
                     textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-loading';
 
                     try {
                         // Pass the abort signal to queryModel
-                        const result = await queryModel(model, prompt, 0, currentAbortController?.signal);
+                        const result = await queryModel(model, prompt, currentAbortController?.signal);
 
                         // If cancelled, skip processing
                         if (currentAbortController?.signal?.aborted) {
-                            textarea.innerHTML = 'Cancelled';
+                            textarea.textContent = 'Cancelled';
                             textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-queued';
                             return null;
                         }
 
-                        const markdownContent = marked.parse(result.text);
-
-                        if (result.text.startsWith('Error') || result.text === 'Request cancelled') {
-                            textarea.innerHTML = result.text;
+                        if (result.error) {
+                            textarea.textContent = result.text;
                             textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-error';
                             textarea.closest('.border').classList.add('opacity-50', 'grayscale');
                             statsElement.textContent = 'Error';
@@ -2654,7 +1898,7 @@
                             textarea.closest('.border').querySelector('.copy-btn').classList.add('hidden');
                             textarea.closest('.border').querySelector('.fullscreen-btn').classList.add('hidden');
                         } else {
-                            textarea.innerHTML = markdownContent;
+                            textarea.innerHTML = renderMarkdown(result.text);
                             textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-completed';
                             textarea.closest('.border').classList.remove('opacity-50', 'grayscale');
 
@@ -2664,22 +1908,12 @@
                             copyBtn.classList.remove('hidden');
                             fullscreenBtn.classList.remove('hidden');
 
-                            // Calculate and display text statistics (no parameters in multi-model view)
-                            const stats = calculateTextStatistics(result.text);
-                            const pollenCost = calculatePollenCost(result.usage, result.pricing);
-                            const costDisplay = pollenCost !== null ? `<br><span class="text-xs text-green-500">${formatPollenCost(pollenCost)}</span>` : '';
-
-                            statsElement.innerHTML = `
-                        ${result.duration}ms | ${stats.characters}chr | ${stats.words}w
-                        <br><span class="text-xs text-gray-400">
-                        ${result.usage.prompt_tokens || 0} + ${result.usage.completion_tokens || 0} = ${result.usage.total_tokens || 0} tks
-                        </span>${costDisplay}
-                    `;
+                            statsElement.innerHTML = formatStats(result);
 
                             modelResults.push({ model: model.name, duration: result.duration });
                         }
                     } catch (error) {
-                        textarea.innerHTML = `Error: ${error.message}`;
+                        textarea.textContent = `Error: ${error.message}`;
                         textarea.className = textarea.className.replace(/model-status-\w+/g, '') + ' model-status-error';
                         statsElement.textContent = 'Error retrieving stats';
                         modelResults.push({ model: model.name, duration: Infinity });
@@ -2725,129 +1959,43 @@
                 }
             });
 
-            // BYOP Modal functionality
+            // Relay key modal
             const byopBtn = document.getElementById('byop-btn');
             const byopModal = document.getElementById('byop-modal');
-            const closeBYOPBtn = document.getElementById('close-byop-btn');
-            const oauthConnectBtn = document.getElementById('oauth-connect-btn');
-            const saveApiKeyBtn = document.getElementById('save-api-key-btn');
-            const clearApiKeyBtn = document.getElementById('clear-api-key-btn');
-            const resetApiKeyBtn = document.getElementById('reset-api-key-btn');
             const manualApiKeyInput = document.getElementById('manual-api-key');
 
-            // Update API key display
-            async function updateApiKeyStatus() {
-                const apiKey = getApiKey();
-                const keyDisplay = document.getElementById('key-display');
-                const keyTypeBadge = document.getElementById('key-type-badge');
-                const balanceDisplay = document.getElementById('balance-display');
-
-                // Mask the key
-                const maskedKey = apiKey.substring(0, 8) + '...' + apiKey.substring(apiKey.length - 4);
-                keyDisplay.textContent = maskedKey;
-
-                // Determine key type
-                const isDefault = apiKey === DEFAULT_API_KEY;
-                const isSecret = apiKey.startsWith('sk_');
-                const isPublishable = apiKey.startsWith('pk_');
-
-                if (isDefault) {
-                    keyTypeBadge.textContent = 'Default Key';
-                    keyTypeBadge.className = 'text-xs px-2 py-1 rounded bg-blue-500 text-white';
-                } else if (isSecret) {
-                    keyTypeBadge.textContent = 'Secret Key';
-                    keyTypeBadge.className = 'text-xs px-2 py-1 rounded bg-green-500 text-white';
-                } else if (isPublishable) {
-                    keyTypeBadge.textContent = 'Publishable Key';
-                    keyTypeBadge.className = 'text-xs px-2 py-1 rounded bg-purple-500 text-white';
-                } else {
-                    keyTypeBadge.textContent = 'Custom Key';
-                    keyTypeBadge.className = 'text-xs px-2 py-1 rounded bg-gray-500 text-white';
-                }
-
-                // Try to fetch balance
-                try {
-                    const balanceResponse = await axios.get('https://gen.pollinations.ai/account/balance', {
-                        headers: { 'Authorization': `Bearer ${apiKey}` }
-                    });
-                    balanceDisplay.textContent = `Balance: ${balanceResponse.data.balance} pollen`;
-                } catch (error) {
-                    balanceDisplay.textContent = 'Balance: Unable to fetch (may require account:balance permission)';
-                }
+            function updateKeyStatus() {
+                const key = window.flareRelayModule?.getStoredApiKey();
+                document.getElementById('key-status').textContent =
+                    key ? `Using your key rk_...${key.slice(-4)}` : 'No key saved: keyless requests';
+                byopBtn.classList.toggle('ring-2', !!key);
+                byopBtn.classList.toggle('ring-green-400', !!key);
             }
 
-            // Show BYOP modal
-            byopBtn.addEventListener('click', async () => {
+            byopBtn.addEventListener('click', () => {
+                updateKeyStatus();
                 byopModal.classList.remove('hidden');
-                await updateApiKeyStatus();
             });
-
-            // Close BYOP modal
-            closeBYOPBtn.addEventListener('click', () => {
-                byopModal.classList.add('hidden');
-            });
-
-            // Close modal when clicking outside
+            document.getElementById('close-byop-btn').addEventListener('click', () => byopModal.classList.add('hidden'));
             byopModal.addEventListener('click', (event) => {
-                if (event.target === byopModal) {
-                    byopModal.classList.add('hidden');
-                }
+                if (event.target === byopModal) byopModal.classList.add('hidden');
             });
-
-            // OAuth connect
-            oauthConnectBtn.addEventListener('click', () => {
-                const redirectUrl = encodeURIComponent(window.location.href);
-                const authUrl = `https://enter.pollinations.ai/authorize?redirect_url=${redirectUrl}`;
-                window.location.href = authUrl;
-            });
-
-            // Manual API key save
-            saveApiKeyBtn.addEventListener('click', () => {
-                const newKey = manualApiKeyInput.value.trim();
-                if (newKey && (newKey.startsWith('pk_') || newKey.startsWith('sk_'))) {
-                    localStorage.setItem('userApiKey', newKey);
-                    manualApiKeyInput.value = '';
-                    updateApiKeyStatus();
-                    alert('API key saved successfully! Your key is now stored in browser storage and will be used for all requests.');
-                    updateBYOPButton();
-                } else {
-                    alert('Invalid API key format. Keys should start with pk_ or sk_');
+            // Reload after a change so the model list matches the key.
+            document.getElementById('save-api-key-btn').addEventListener('click', () => {
+                const key = manualApiKeyInput.value.trim();
+                if (!key || !window.flareRelayModule.storeApiKey(key)) {
+                    alert('Invalid key. Relay keys start with rk_');
+                    return;
                 }
+                window.location.reload();
             });
-
-            // Clear API key from browser storage
-            clearApiKeyBtn.addEventListener('click', () => {
-                if (confirm('Are you sure you want to clear your API key from browser storage? This will revert to the default key.')) {
-                    localStorage.removeItem('userApiKey');
-                    updateApiKeyStatus();
-                    updateBYOPButton();
-                    alert('Your API key has been cleared from browser storage. Now using default key.');
-                }
+            document.getElementById('clear-api-key-btn').addEventListener('click', () => {
+                window.flareRelayModule.clearStoredApiKey();
+                window.location.reload();
             });
-
-            // Reset to default key
-            resetApiKeyBtn.addEventListener('click', () => {
-                if (confirm('Reset to default key? This will clear your stored API key.')) {
-                    localStorage.removeItem('userApiKey');
-                    updateApiKeyStatus();
-                    updateBYOPButton();
-                    alert('Reset to default key.');
-                }
-            });
-
-            // Update BYOP button appearance based on key status
-            function updateBYOPButton() {
-                const apiKey = getApiKey();
-                const isCustomKey = apiKey !== DEFAULT_API_KEY;
-                if (isCustomKey) {
-                    byopBtn.classList.add('ring-2', 'ring-green-400');
-                    byopBtn.title = 'Using your API key ✓';
-                } else {
-                    byopBtn.classList.remove('ring-2', 'ring-green-400');
-                    byopBtn.title = 'Bring Your Own Pollen - Use your API key';
-                }
-            }
-            updateBYOPButton();
+            // Keys of the previous provider must not linger on this origin.
+            localStorage.removeItem('userApiKey');
+            updateKeyStatus();
 
             // Toggle all models button
             const toggleAllBtn = document.getElementById('toggle-all-btn');
@@ -2885,28 +2033,9 @@
         });
     </script>
 
-    <!-- Footer with Pollinations attribution -->
     <footer class="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 mt-8 py-6">
-        <div class="max-w-6xl mx-auto px-4">
-            <div class="flex flex-col md:flex-row items-center justify-between gap-4">
-                <!-- Pollinations Logo -->
-                <div class="flex items-center gap-3">
-                    <span class="text-sm text-gray-600 dark:text-gray-400">Powered by</span>
-                    <a href="https://pollinations.ai" target="_blank" rel="noopener noreferrer"
-                        class="hover:opacity-80 transition-opacity">
-                        <img src="https://raw.githubusercontent.com/pollinations/pollinations/main/assets/logo-text.svg"
-                            alt="Pollinations.ai" class="h-8">
-                    </a>
-                </div>
-
-                <!-- Badge -->
-                <div class="flex items-center">
-                    <a href="https://pollinations.ai" target="_blank" rel="noopener noreferrer">
-                        <img src="https://img.shields.io/badge/Built%20with-Pollinations-8a2be2?style=for-the-badge&logo=data:image/svg+xml,%3Csvg%20xmlns%3D%22http://www.w3.org/2000/svg%22%20viewBox%3D%220%200%20124%20124%22%3E%3Ccircle%20cx%3D%2262%22%20cy%3D%2262%22%20r%3D%2262%22%20fill%3D%22%23ffffff%22/%3E%3C/svg%3E&logoColor=white&labelColor=6a0dad"
-                            alt="Built with Pollinations">
-                    </a>
-                </div>
-            </div>
+        <div class="max-w-6xl mx-auto px-4 text-center text-sm text-gray-600 dark:text-gray-400">
+            Model access via <a href="https://llm.endemicmedia.com" rel="noopener" class="underline">llm.endemicmedia.com</a>
         </div>
     </footer>
 </body>

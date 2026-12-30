@@ -1,54 +1,60 @@
 /**
- * Pollinations image URL builder.
- * Ported from backend src/services/providers/pollinationsImageClient.js.
- * Pollinations generates images on-demand when the URL is fetched, so this
- * is a pure function — no network call needed.
+ * Image generation as a relay media job: start, poll, download, object URL.
  */
-import { apiConfig } from '@flare/core';
+import { createUiRelayClient } from './provider';
+import type { HttpClient } from '@flare/core';
 
 export interface ImageGenerationOptions {
   prompt: string;
+  /** Default 'auto'. */
   model?: string;
   width?: number;
   height?: number;
-  seed?: number;
-  nologo?: boolean;
-  enhance?: boolean;
+  seed?: number | null;
 }
 
-/**
- * Build a Pollinations image generation URL:
- * https://gen.pollinations.ai/image/{encodedPrompt}?model=...&width=...&...
- */
-export function buildImageUrl(opts: ImageGenerationOptions): string {
-  const {
-    prompt,
-    model = 'flux',
-    width = 1024,
-    height = 1024,
-    seed,
-    nologo = true,
-    enhance = false,
-  } = opts;
+/** Sizes must be multiples of 16 between 64 and 2048. */
+export function clampDimension(value: number | undefined, fallback = 1024): number {
+  const wanted = Number.isFinite(value) ? (value as number) : fallback;
+  return Math.min(2048, Math.max(64, Math.round(wanted / 16) * 16));
+}
 
-  if (!prompt || prompt.trim().length === 0) {
-    throw new Error('Image prompt is required');
-  }
+/** The relay refuses negative seeds; without one it uses 0. */
+export function clampSeed(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
 
-  // Build query parameters
-  const queryParams = new URLSearchParams({
-    model,
-    width: width.toString(),
-    height: height.toString(),
-    nologo: nologo.toString(),
-    enhance: enhance.toString(),
-  });
+/** Older workflows name image models of the previous provider. */
+const LEGACY_IMAGE_MODELS = new Set(['flux', 'flux-realism', 'flux-anime', 'flux-3d', 'turbo']);
 
-  if (seed !== undefined) {
-    queryParams.append('seed', seed.toString());
-  }
+export function resolveImageModel(model: string | undefined): string {
+  return !model || LEGACY_IMAGE_MODELS.has(model) ? 'auto' : model;
+}
 
-  // Encode prompt for URL
-  const encodedPrompt = encodeURIComponent(prompt);
-  return `${apiConfig.pollinations.baseUrl}/image/${encodedPrompt}?${queryParams.toString()}`;
+/** Returns an object URL for the finished image. */
+export async function generateImage(
+  options: ImageGenerationOptions,
+  run: { signal?: AbortSignal; httpClient?: HttpClient } = {}
+): Promise<string> {
+  const prompt = options.prompt?.trim();
+  if (!prompt) throw new Error('Image prompt is required');
+
+  const client = createUiRelayClient(run.httpClient);
+  const { signal } = run;
+  const handle = await client.startJob(
+    'image',
+    {
+      prompt,
+      model: resolveImageModel(options.model),
+      width: clampDimension(options.width),
+      height: clampDimension(options.height),
+      ...(options.seed != null ? { seed: clampSeed(options.seed) } : {}),
+    },
+    { signal }
+  );
+  const job = await client.waitForJob(handle, { signal });
+  const artifact = job.artifacts?.[0];
+  if (!artifact) throw new Error('The image job finished without a result');
+  const blob = await client.fetchArtifact(artifact.id, { signal });
+  return URL.createObjectURL(blob);
 }

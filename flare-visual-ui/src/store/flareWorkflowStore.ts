@@ -12,6 +12,15 @@ import type { FlareNode, NodeData, NodeStatus } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
 import type { ExecutionState, NodeExecutionStatus } from '../types/workflow';
 import { updateURLWithWorkflow, saveToFile, loadFromFile, type WorkflowData } from '../utils/workflowPersistence';
+import { cancelNode, cancelRun } from '../utils/runController';
+import { releaseImageUrls } from '../utils/imageUrls';
+
+const HISTORY_LIMIT = 50;
+/** Edits of the same field closer together than this are one undo step. */
+const COALESCE_MS = 1000;
+/** Node data written by a run or by display toggles: not part of undo. */
+const NOT_UNDOABLE = new Set(['status', 'error', 'result', 'results', 'content', 'imageUrl', 'displayMode']);
+let lastEdit = { key: '', at: 0 };
 
 /**
  * History state for undo/redo
@@ -169,6 +178,12 @@ interface FlareWorkflowState {
   syncToURL: () => void;
 
   // ===== History/Undo/Redo =====
+  /** Remember the current graph as an undo step. */
+  recordHistory: () => void;
+
+  /** Replace the whole graph as one undoable step. */
+  applyGraph: (nodes: FlareNode[], edges: FlareEdge[]) => void;
+
   /**
    * Undo last change
    */
@@ -228,17 +243,11 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
           id: ('id' in node && node.id) || generateId('node'),
         };
 
-        // Record history
-        const { nodes, edges, history } = get();
-        const newPast = [...history.past, { nodes, edges }];
+        get().recordHistory();
 
         set(
           (state) => ({
             nodes: [...state.nodes, newNode],
-            history: {
-              past: newPast,
-              future: [],
-            },
           }),
           false,
           'addNode'
@@ -246,6 +255,16 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
       },
 
       updateNode: (nodeId, updates) => {
+        const before = get().getNode(nodeId)?.data as unknown as Record<string, unknown> | undefined;
+        const keys = Object.entries(updates)
+          .filter(([k, value]) => !NOT_UNDOABLE.has(k) && before && before[k] !== value)
+          .map(([k]) => k);
+        if (keys.length > 0) {
+          const key = `${nodeId}:${keys.join()}`;
+          const now = Date.now();
+          if (key !== lastEdit.key || now - lastEdit.at > COALESCE_MS) get().recordHistory();
+          lastEdit = { key, at: now };
+        }
         set(
           (state) => ({
             nodes: state.nodes.map((n) =>
@@ -258,9 +277,8 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
       },
 
       removeNode: (nodeId) => {
-        // Record history
-        const { nodes, edges, history } = get();
-        const newPast = [...history.past, { nodes, edges }];
+        cancelNode(nodeId);
+        get().recordHistory();
 
         set(
           (state) => ({
@@ -275,10 +293,6 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
                 ([id]) => id !== nodeId
               )
             ),
-            history: {
-              past: newPast,
-              future: [],
-            },
           }),
           false,
           'removeNode'
@@ -306,17 +320,11 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
           id: ('id' in edge && edge.id) || generateId('edge'),
         };
 
-        // Record history
-        const { nodes, edges, history } = get();
-        const newPast = [...history.past, { nodes, edges }];
+        get().recordHistory();
 
         set(
           (state) => ({
             edges: [...state.edges, newEdge],
-            history: {
-              past: newPast,
-              future: [],
-            },
           }),
           false,
           'addEdge'
@@ -324,17 +332,11 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
       },
 
       removeEdge: (edgeId) => {
-        // Record history
-        const { nodes, edges, history } = get();
-        const newPast = [...history.past, { nodes, edges }];
+        get().recordHistory();
 
         set(
           (state) => ({
             edges: state.edges.filter((e) => e.id !== edgeId),
-            history: {
-              past: newPast,
-              future: [],
-            },
           }),
           false,
           'removeEdge'
@@ -416,6 +418,8 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
       },
 
       clear: () => {
+        cancelRun();
+        lastEdit = { key: '', at: 0 };
         set(
           {
             nodes: [],
@@ -424,10 +428,12 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
             executionState: 'idle',
             executionProgress: {},
             compiledFlare: null,
+            history: { past: [], future: [] },
           },
           false,
           'clear'
         );
+        releaseImageUrls([]);
       },
 
       getWorkflowStats: () => {
@@ -465,6 +471,10 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
       },
 
       loadWorkflow: (data: WorkflowData) => {
+        cancelRun();
+        // Loading over an existing graph can be undone.
+        if (get().nodes.length > 0) get().recordHistory();
+        lastEdit = { key: '', at: 0 };
         set(
           {
             nodes: data.nodes,
@@ -472,13 +482,11 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
             selectedNodeId: null,
             executionState: 'idle',
             executionProgress: {},
-            history: { past: [], future: [] },
           },
           false,
           'loadWorkflow'
         );
-        // Sync to URL after loading
-        get().syncToURL();
+        // The URL is synced by useWorkflowSync after the graph has rendered.
       },
 
       syncToURL: () => {
@@ -487,7 +495,23 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
       },
 
       // ===== History/Undo/Redo =====
+      recordHistory: () => {
+        const { nodes, edges, history } = get();
+        lastEdit = { key: '', at: 0 };
+        set(
+          { history: { past: [...history.past, { nodes, edges }].slice(-HISTORY_LIMIT), future: [] } },
+          false,
+          'recordHistory'
+        );
+      },
+
+      applyGraph: (nodes, edges) => {
+        get().recordHistory();
+        set({ nodes, edges }, false, 'applyGraph');
+      },
+
       undo: () => {
+        lastEdit = { key: '', at: 0 };
         const { history, nodes, edges } = get();
         if (history.past.length === 0) return;
 
@@ -506,7 +530,6 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
           false,
           'undo'
         );
-        get().syncToURL();
       },
 
       redo: () => {
@@ -528,7 +551,6 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
           false,
           'redo'
         );
-        get().syncToURL();
       },
 
       canUndo: () => {

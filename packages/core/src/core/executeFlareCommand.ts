@@ -6,6 +6,7 @@ import type { FlareContext } from '../config/context.js';
 import type { ModelQueryResult } from '../models/queryMultiple.js';
 import { parseFlareCommand, validateParsedCommand } from '../parser/index.js';
 import { queryMultipleModels } from '../models/queryMultiple.js';
+import { FlareApiError } from '../relay/errors.js';
 import { applyPostProcessing } from '../postProcessing/index.js';
 
 export interface FlareExecutionResult {
@@ -18,8 +19,8 @@ export interface FlareExecutionResult {
  *
  * Example:
  * ```ts
- * const ctx = createContext({ apiKey: 'sk_...' });
- * const { result } = await executeFlareCommand('{ flare model:mistral vote `Explain AI` }', ctx);
+ * const ctx = createContext({ apiKey: process.env.RELAY_API_KEY });
+ * const { result } = await executeFlareCommand('{ flare model:auto vote `Explain AI` }', ctx);
  * ```
  */
 export async function executeFlareCommand(
@@ -39,7 +40,15 @@ export async function executeFlareCommand(
   const successful = modelResponses.filter((r) => r.success);
   if (successful.length === 0) {
     const errors = modelResponses.map((r) => `${r.model}: ${r.error}`).join('; ');
-    throw new Error(`All models failed. Errors: ${errors}`);
+    // Carry the first failure's code so callers can branch on it.
+    const [first] = modelResponses;
+    throw new FlareApiError({
+      message: `All models failed. Errors: ${errors}`,
+      code: first.errorCode ?? 'all_models_failed',
+      status: first.status,
+      model: first.model,
+      retryAfterMs: first.retryAfterMs,
+    });
   }
 
   const result = await applyPostProcessing(successful, parsed.postProcessing, parsed, context);

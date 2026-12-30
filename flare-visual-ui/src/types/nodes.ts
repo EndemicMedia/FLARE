@@ -49,9 +49,6 @@ export interface ModelQueryNodeData extends BaseNodeData {
   model?: string;           // Single model (new architecture)
   models: string[];         // Array for backwards compatibility
   temperature?: number;
-  maxTokens?: number;
-  seed?: number | null;
-  topP?: number;
   result?: string;          // Single result from the model
   results?: string[];       // Array for backwards compatibility
 }
@@ -87,11 +84,12 @@ export interface PostProcessingNodeData extends BaseNodeData {
 export interface OutputNodeData extends BaseNodeData {
   displayMode: 'text' | 'json' | 'markdown';
   content: string | null;
+  imageUrl?: string;
 }
 
 /**
  * Image Generation Node
- * Represents image generation using the Pollinations API
+ * Represents image generation as a relay media job
  */
 export interface ImageGenerationNodeData extends BaseNodeData {
   prompt?: string;
@@ -99,8 +97,6 @@ export interface ImageGenerationNodeData extends BaseNodeData {
   height?: number;
   model?: string;
   seed?: number | null;
-  enhance?: boolean;
-  nologo?: boolean;
   imageUrl?: string;
 }
 

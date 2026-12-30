@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import ReactFlow, {
   MiniMap,
   Controls,
@@ -18,7 +18,6 @@ import { ParameterNode } from './components/nodes/ParameterNode';
 import { PostProcessingNode } from './components/nodes/PostProcessingNode';
 import { OutputNode } from './components/nodes/OutputNode';
 import { ImageGenerationNode } from './components/nodes/ImageGenerationNode';
-import { FlareCommandNode } from './components/nodes/FlareCommandNode';
 import { logger } from './utils/logger';
 import { CustomEdge } from './components/edges/CustomEdge';
 import { SyntaxView } from './components/SyntaxView';
@@ -30,7 +29,8 @@ import { TemplateManager } from './components/TemplateManager';
 import { useFlareWorkflowStore } from './store/flareWorkflowStore';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useWorkflowSync } from './hooks/useWorkflowSync';
-import { executeWorkflow } from './utils/workflowExecutor';
+import { runWorkflow } from './utils/runWorkflow';
+import { cancelRun } from './utils/runController';
 import { getLayoutedElements } from './utils/autoLayout';
 import { validateConnection } from './utils/connectionValidator';
 import { ExecutionMonitor } from './components/ExecutionMonitor';
@@ -39,7 +39,6 @@ import type { FlareNode } from './types/nodes';
 // Cast helpers: ReactFlow callbacks hand back raw Node objects, but the store
 // works with FlareNode (Node narrowed to our NodeType/NodeData unions).
 const asFlareNode = (node: Node): FlareNode => node as FlareNode;
-const asFlareNodes = (nodes: Node[]): FlareNode[] => nodes as FlareNode[];
 
 // Register custom node types
 const nodeTypes: NodeTypes = {
@@ -49,7 +48,6 @@ const nodeTypes: NodeTypes = {
   postProcessing: PostProcessingNode,
   output: OutputNode,
   imageGeneration: ImageGenerationNode,
-  flareCommand: FlareCommandNode,
 };
 
 // Register custom edge types
@@ -57,61 +55,25 @@ const edgeTypes = {
   default: CustomEdge,
 };
 
-// Demo workflow: "Explain quantum computing" with vote
-const initialNodes: Node[] = [
-  {
-    id: 'input-1',
-    type: 'textInput',
-    position: { x: 50, y: 200 },
-    data: {
-      text: 'Explain quantum computing in simple terms',
-      placeholder: 'Enter your prompt...'
-    },
-  },
-  {
-    id: 'model-1',
-    type: 'modelQuery',
-    position: { x: 400, y: 150 },
-    data: {
-      models: ['mistral', 'openai'],
-      temperature: 0.7,
-      postProcessing: 'vote',
-    },
-  },
-  {
-    id: 'output-1',
-    type: 'output',
-    position: { x: 850, y: 200 },
-    data: {
-      displayMode: 'text' as const,
-      content: null,
-    },
-  },
-];
-
-const initialEdges: Edge[] = [
-  { id: 'e1-2', source: 'input-1', target: 'model-1', sourceHandle: 'output', targetHandle: 'input' },
-  { id: 'e2-3', source: 'model-1', target: 'output-1', sourceHandle: 'output', targetHandle: 'input' },
-];
-
 function App() {
   const {
     nodes, edges,
     onNodesChange, onEdgesChange,
-    setNodes, setEdges,
+    applyGraph, recordHistory,
     addNode, addEdge: storeAddEdge,
-    executionState, setExecutionState,
+    executionState,
     saveWorkflowToFile, loadWorkflowFromFile
   } = useFlareWorkflowStore();
 
   // Auto-sync workflow to URL and localStorage
-  const { shareWorkflow } = useWorkflowSync();
+  const { shareWorkflow, loadError } = useWorkflowSync();
 
   const [showSyntax, setShowSyntax] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showCopied, setShowCopied] = useState(false);
   const [validationMessage, setValidationMessage] = useState<string | null>(null);
-  const validationTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const validationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     sourceNodeId: string;
     sourceHandle: string;
@@ -131,16 +93,6 @@ function App() {
     );
     return () => window.clearTimeout(id);
   }, [nodes.length]);
-
-  /* eslint-disable react-hooks/exhaustive-deps */
-  // Intentionally runs once on mount only — exhaustive deps would re-run on every render
-  useEffect(() => {
-    if (nodes.length === 0 && !window.location.hash) {
-      setNodes(asFlareNodes(initialNodes));
-      setEdges(initialEdges);
-    }
-  }, []);
-  /* eslint-enable react-hooks/exhaustive-deps */
 
   const onConnect = useCallback(
     (params: Connection | Edge) => storeAddEdge(params as Edge),
@@ -163,7 +115,7 @@ function App() {
       id: `model-${Date.now()}`,
       type: 'modelQuery',
       position: { x: Math.random() * 200 + 400, y: Math.random() * 200 + 100 },
-      data: { models: ['mistral'], temperature: 1.0, postProcessing: '' },
+      data: { models: ['auto'], temperature: 1.0 },
     };
     logger.debug('Adding ModelQuery node:', newNode);
     addNode(asFlareNode(newNode));
@@ -197,46 +149,18 @@ function App() {
       type: 'imageGeneration',
       position: { x: Math.random() * 200 + 400, y: Math.random() * 200 + 300 },
       data: {
-        model: 'flux',
+        model: 'auto',
         width: 1024,
         height: 1024,
-        enhance: true,
-        nologo: true
       },
     };
     logger.debug('Adding ImageGeneration node:', newNode);
     addNode(asFlareNode(newNode));
   };
 
-  const addFlareCommandNode = () => {
-    const newNode: Node = {
-      id: `flare-${Date.now()}`,
-      type: 'flareCommand',
-      position: { x: Math.random() * 200 + 500, y: Math.random() * 200 + 200 },
-      data: {
-        subGraph: {
-          nodes: [],
-          edges: []
-        },
-        compiled: '{ flare ... }',
-      },
-    };
-    logger.debug('Adding FlareCommand node:', newNode);
-    addNode(asFlareNode(newNode));
-  };
-
-
   const handleRunWorkflow = async () => {
-    setExecutionState('running');
-    try {
-      await executeWorkflow(nodes, edges);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error('Workflow execution error:', error);
-      alert(`Workflow Error: ${message}`);
-    } finally {
-      setExecutionState('idle');
-    }
+    setRunError(null);
+    setRunError(await runWorkflow());
   };
 
   // Keyboard shortcuts (after handleRunWorkflow is defined)
@@ -262,8 +186,7 @@ function App() {
       nodeSpacing: 80,
       rankSpacing: 200,
     });
-    setNodes(layoutedNodes);
-    setEdges(layoutedEdges);
+    applyGraph(layoutedNodes, layoutedEdges);
   };
 
   const isValidConnection = useCallback(
@@ -296,49 +219,42 @@ function App() {
       </header>
 
       {/* Toolbar */}
-      <div className="bg-white dark:bg-gray-900 border-b dark:border-gray-700 px-4 py-3 flex gap-2">
+      <div className="bg-white dark:bg-gray-900 border-b dark:border-gray-700 px-4 py-3 flex flex-wrap items-center gap-2 [&_button]:whitespace-nowrap">
         <button
           onClick={addTextInputNode}
-          className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors text-sm font-medium"
+          className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors text-sm font-medium"
         >
           + Text Input
         </button>
         <button
           onClick={addModelQueryNode}
-          className="px-4 py-2 bg-purple-500 text-white rounded hover:bg-purple-600 transition-colors text-sm font-medium"
+          className="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 transition-colors text-sm font-medium"
         >
           + Model Query
         </button>
         <button
           onClick={addPostProcessingNode}
-          className="px-4 py-2 bg-pink-500 text-white rounded hover:bg-pink-600 transition-colors text-sm font-medium"
+          className="px-4 py-2 bg-pink-600 text-white rounded hover:bg-pink-700 transition-colors text-sm font-medium"
         >
           + Post-Processing
         </button>
         <button
           onClick={addOutputNode}
-          className="px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600 transition-colors text-sm font-medium"
+          className="px-4 py-2 bg-green-700 text-white rounded hover:bg-green-800 transition-colors text-sm font-medium"
         >
           + Output
         </button>
         <button
           onClick={addImageGenerationNode}
-          className="px-4 py-2 bg-gradient-to-r from-purple-500 to-indigo-500 text-white rounded hover:from-purple-600 hover:to-indigo-600 transition-colors text-sm font-medium"
+          className="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded hover:from-purple-700 hover:to-indigo-700 transition-colors text-sm font-medium"
         >
           + Image Gen
         </button>
-        <button
-          onClick={addFlareCommandNode}
-          className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white rounded hover:from-indigo-600 hover:to-purple-700 transition-colors text-sm font-medium"
-        >
-          🔄 Nested Workflow
-        </button>
-
         <div className="toolbar-spacer"></div>
 
         <button
           onClick={handleAutoLayout}
-          className="px-4 py-2 bg-indigo-500 text-white rounded hover:bg-indigo-600 transition-colors text-sm font-medium"
+          className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors text-sm font-medium"
           title="Auto-arrange nodes (Dagre layout)"
         >
           ✨ Auto Layout
@@ -357,8 +273,10 @@ function App() {
                 logger.debug('Workflow loaded successfully');
               } catch (error) {
                 console.error('Failed to load workflow:', error);
-                alert('Failed to load workflow. Please check the file format.');
+                setRunError('Failed to load workflow. Please check the file format.');
               }
+              // Allow choosing the same file again.
+              e.target.value = '';
             }
           }}
         />
@@ -403,11 +321,21 @@ function App() {
           disabled={isRunning}
           className={`px-6 py-2 rounded font-medium text-sm transition-colors ${isRunning
             ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed'
-            : 'bg-orange-500 text-white hover:bg-orange-600'
+            : 'bg-orange-700 text-white hover:bg-orange-800'
             }`}
         >
           {isRunning ? '⏳ Running...' : '▶ Run Workflow'}
         </button>
+
+        {isRunning && (
+          <button
+            onClick={cancelRun}
+            className="px-4 py-2 bg-red-700 text-white rounded hover:bg-red-800 text-sm font-medium"
+            title="Cancel the run (Escape)"
+          >
+            Cancel
+          </button>
+        )}
 
         <button
           onClick={() => setShowSettings(true)}
@@ -431,6 +359,17 @@ function App() {
       {validationMessage && (
         <div className="fixed top-24 left-1/2 -translate-x-1/2 z-50 bg-red-700/90 text-white text-sm px-4 py-2 rounded-lg shadow-lg pointer-events-none">
           ⚠️ {validationMessage}
+        </div>
+      )}
+
+      {(runError || loadError) && (
+        <div role="alert" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-lg flex gap-3 items-start bg-red-700 text-white text-sm px-4 py-2 rounded-lg shadow-lg whitespace-pre-line">
+          <span>{runError ?? loadError}</span>
+          {runError && (
+            <button type="button" aria-label="Dismiss" onClick={() => setRunError(null)} className="!p-0 !bg-transparent text-white">
+              ✕
+            </button>
+          )}
         </div>
       )}
 
@@ -467,6 +406,10 @@ function App() {
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              // One delete path (useKeyboardShortcuts), so that every delete can be undone.
+              deleteKeyCode={null}
+              onNodeDragStart={recordHistory}
+              nodeDragThreshold={2}
               onInit={(instance) => { reactFlowInstance.current = instance; }}
               isValidConnection={isValidConnection}
               fitView

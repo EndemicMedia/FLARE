@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FLARE — Fractal Language for Autonomous Recursive Expansion</title>
-  <meta name="description" content="FLARE is a language for multi-model AI prompting — query several models at once and post-process the responses. Browser-only, powered by Pollinations.ai." />
+  <meta name="description" content="FLARE is a language for multi-model AI prompting — query several models at once and post-process the responses. Browser-only, using the Endemic Media relay." />
   <style>
     :root {
       --bg: #0d1117;
@@ -197,7 +197,7 @@
       <div class="badges">
         <span class="badge">Browser-only</span>
         <span class="badge">No backend required</span>
-        <span class="badge">Powered by Pollinations.ai</span>
+        <span class="badge">Powered by Endemic Media relay</span>
       </div>
     </header>
 
@@ -205,7 +205,7 @@
       <h2 id="syntax-heading"><span>&gt;</span> FLARE syntax</h2>
       <div class="code-block">
         <button class="copy-btn" id="copyBtn" type="button" aria-label="Copy example to clipboard">Copy</button>
-        <code>{ <span class="kw">flare</span> <span class="param">model:</span>openai,mistral <span class="param">temp:</span>0.7 <span class="kw">vote</span> <span class="str">`Write a haiku about AI`</span> }</code>
+        <code>{ <span class="kw">flare</span> <span class="param">model:</span>auto:fast,auto:large <span class="param">temp:</span>0.7 <span class="kw">vote</span> <span class="str">`Write a haiku about AI`</span> }</code>
       </div>
       <div class="ops">
         <span class="op">vote <small>— pick the best</small></span>
@@ -257,13 +257,13 @@
   <footer>
     <p>
       FLARE — open source on <a href="https://github.com/EndemicMedia/FLARE" rel="noopener">GitHub</a>
-      &middot; model access via <a href="https://pollinations.ai" rel="noopener">Pollinations.ai</a>
+      &middot; model access via <a href="https://llm.endemicmedia.com" rel="noopener">llm.endemicmedia.com</a>
     </p>
   </footer>
 
   <script>
     document.getElementById('copyBtn').addEventListener('click', function () {
-      var text = '{ flare model:openai,mistral temp:0.7 vote `Write a haiku about AI` }';
+      var text = '{ flare model:auto:fast,auto:large temp:0.7 vote `Write a haiku about AI` }';
       var btn = this;
       navigator.clipboard.writeText(text).then(function () {
         btn.textContent = 'Copied!';

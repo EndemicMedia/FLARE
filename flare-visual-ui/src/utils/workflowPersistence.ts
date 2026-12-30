@@ -5,6 +5,7 @@
 
 import type { FlareNode } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
+import { checkGraph, stripRuntimeState } from './sanitizeWorkflow';
 
 export interface WorkflowData {
     version: string;
@@ -27,11 +28,12 @@ const LOCALSTORAGE_KEY = 'flare-workflow-autosave';
 export function exportWorkflow(
     nodes: FlareNode[],
     edges: FlareEdge[],
-    metadata?: WorkflowData['metadata']
+    metadata?: WorkflowData['metadata'],
+    indent: number = 2
 ): string {
     const data: WorkflowData = {
         version: WORKFLOW_VERSION,
-        nodes,
+        nodes: stripRuntimeState(nodes),
         edges,
         metadata: {
             ...metadata,
@@ -39,7 +41,7 @@ export function exportWorkflow(
         },
     };
 
-    return JSON.stringify(data, null, 2);
+    return JSON.stringify(data, null, indent);
 }
 
 /**
@@ -54,7 +56,9 @@ export function importWorkflow(json: string): WorkflowData {
             throw new Error('Invalid workflow format');
         }
 
-        return data;
+        // A link or file is someone else's input: it must not bring run results (or an image to load).
+        const { nodes, edges } = checkGraph(data.nodes, data.edges);
+        return { ...data, nodes: stripRuntimeState(nodes), edges };
     } catch (error) {
         throw new Error(`Failed to import workflow: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
@@ -145,8 +149,8 @@ export function clearLocalStorage(): void {
  * Encode workflow to base64 URL hash
  */
 export function encodeWorkflowToURL(nodes: FlareNode[], edges: FlareEdge[]): string {
-  const json = exportWorkflow(nodes, edges);
-  // Compress and encode to base64
+  const json = exportWorkflow(nodes, edges, undefined, 0);
+  // Encode to base64
   const base64 = btoa(encodeURIComponent(json));
   return `#workflow=${base64}`;
 }

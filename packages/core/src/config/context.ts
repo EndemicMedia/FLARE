@@ -1,33 +1,31 @@
 /**
  * FlareContext — dependency injection container for the FLARE engine.
- * All I/O (HTTP, key resolution) is injected here.
+ * All I/O (HTTP, provider, credentials) is injected here.
  */
 import type { HttpClient } from '../transport/types.js';
 import { FetchHttpClient } from '../transport/fetchAdapter.js';
+import { createProviderConfig, type ProviderConfig, type ProviderOptions } from '../relay/provider.js';
 
 export interface FlareContext {
   httpClient: HttpClient;
-  keyResolver: () => string;
+  provider: ProviderConfig;
+  /** Aborts all model calls made with this context. */
+  signal?: AbortSignal;
 }
 
-/** Default shared key (intentionally public per project decision). */
-const DEFAULT_KEY = 'sk_EnngsXCASw0kBiuso2zekJuhIxS1l0sB';
+export interface ContextOptions extends ProviderOptions {
+  httpClient?: HttpClient;
+  signal?: AbortSignal;
+}
 
 /**
- * Create a context using fetch adapter. Resolves API key from:
- * 1. Provided apiKey option
- * 2. process.env.POLLINATIONS_API_KEY (Node.js)
- * 3. Hardcoded default
+ * Create a context. There is no default key: without `apiKey` (or RELAY_API_KEY
+ * in Node) requests are sent keyless.
  */
-export function createContext(options?: { apiKey?: string; httpClient?: HttpClient }): FlareContext {
+export function createContext(options: ContextOptions = {}): FlareContext {
   return {
-    httpClient: options?.httpClient ?? new FetchHttpClient(),
-    keyResolver: () => {
-      if (options?.apiKey) return options.apiKey;
-      if (typeof process !== 'undefined' && process.env?.POLLINATIONS_API_KEY) {
-        return process.env.POLLINATIONS_API_KEY;
-      }
-      return DEFAULT_KEY;
-    },
+    httpClient: options.httpClient ?? new FetchHttpClient(),
+    provider: createProviderConfig(options),
+    signal: options.signal,
   };
 }

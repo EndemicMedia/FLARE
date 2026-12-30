@@ -1,0 +1,31 @@
+import { describe, it, expect } from 'vitest';
+import { fetchAvailableModels, fetchImageModels } from '../../../services/modelService';
+import { mockHttp, failure } from './mockHttp';
+
+describe('model service', () => {
+  it('maps the relay list with aliases first', async () => {
+    const { client, calls } = mockHttp(() => ({
+      status: 200,
+      data: { data: [{ id: 'glm-5.3', owned_by: 'synthetic' }, { id: 'auto', owned_by: 'relay' }] },
+    }));
+    const models = await fetchAvailableModels(client);
+    expect(calls[0].url).toBe('https://llm.endemicmedia.com/v1/models?detail=full');
+    expect(models.map((m) => [m.id, m.provider, m.isAlias])).toEqual([
+      ['auto', 'relay', true],
+      ['glm-5.3', 'synthetic', false],
+    ]);
+  });
+
+  it('falls back to the routing aliases only', async () => {
+    const { client } = mockHttp(() => failure(401, 'missing_api_key'));
+    expect((await fetchAvailableModels(client)).map((m) => m.id)).toEqual(['auto', 'auto:fast', 'auto:large']);
+  });
+
+  it('lists only image models for the image node', async () => {
+    const { client } = mockHttp(() => ({
+      status: 200,
+      data: { data: [{ id: 'img', endpoints: ['/v1/image'] }, { id: 'tts', endpoints: ['/v1/audio'] }] },
+    }));
+    expect(await fetchImageModels(client)).toEqual(['auto', 'img']);
+  });
+});

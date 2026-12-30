@@ -144,3 +144,25 @@ button:focus-visible {
     background-color: #f9f9f9;
   }
 }
+/* The `output` node type would otherwise take React Flow's built-in output styling. */
+/* Two classes: reactflow's stylesheet is loaded after this one. */
+.react-flow__node.react-flow__node-output {
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  text-align: left;
+}
+
+.operation-chip {
+  color: var(--text-primary);
+}
+
+/* Context menu items are buttons. */
+button.context-menu-item {
+  width: 100%;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}

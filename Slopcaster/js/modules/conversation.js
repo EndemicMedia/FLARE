@@ -180,6 +180,7 @@ window.slopcaster.conversation = {
         }
         
         // Stop any active processes
+        window.slopcaster.audio.reset();
         state.isConversationActive = false; // Ensure generation stops
         if (state.currentAudio) {
             state.currentAudio.pause();
@@ -229,7 +230,7 @@ window.slopcaster.conversation = {
         settingsPanel.panel.querySelectorAll('select, textarea, input[type=checkbox]').forEach(el => el.disabled = true);
         settingsPanel.toggleButton.disabled = true;
         settingsPanel.puterApiTab.disabled = true; // Disable API switching
-        settingsPanel.pollApiTab.disabled = true;
+        settingsPanel.relayApiTab.disabled = true;
     },
     
     /**
@@ -251,7 +252,7 @@ window.slopcaster.conversation = {
         
         // Re-enable API switching (unless one was disabled due to load failure)
         if (typeof puter !== 'undefined') settingsPanel.puterApiTab.disabled = false;
-        if (state.pollutionsModelsPopulated || !settingsPanel.pollApiTab.disabled) settingsPanel.pollApiTab.disabled = false;
+        if (state.relayModelsPopulated || !settingsPanel.relayApiTab.disabled) settingsPanel.relayApiTab.disabled = false;
         
         // Ensure playback controls are enabled if there's history
         playerControls.updatePlaybackControls();

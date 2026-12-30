@@ -5,10 +5,16 @@
 import type { FlareContext } from '../config/context.js';
 import type { ParsedFlareCommand } from '../types/index.js';
 import { executeModelQuery } from '../models/executeQuery.js';
+import { abortReason } from '../relay/request.js';
 import { postProcessingConfig } from '../config/defaults.js';
 import type { ModelQueryResult } from '../models/queryMultiple.js';
 
 export type PostProcessingContext = Partial<ParsedFlareCommand>;
+
+/** Fallbacks must not turn a cancelled run into a result. */
+function throwIfAborted(context: FlareContext): void {
+  if (context.signal?.aborted) throw abortReason(context.signal);
+}
 
 /** Jaccard word similarity (0..1). */
 export function calculateSimilarity(text1: string, text2: string): number {
@@ -31,7 +37,7 @@ export async function applyVoting(
     postProcessingConfig.voting.prompt +
     responses.map((r, i) => `Response ${i + 1}:\n${r}`).join('\n\n---\n\n');
 
-  const votingModel = (parsedCommand as any).vote_model || parsedCommand.model?.[0] || 'openai';
+  const votingModel = parsedCommand.vote_model || parsedCommand.model?.[0] || context.provider.defaultModel;
 
   try {
     return await executeModelQuery(
@@ -39,6 +45,7 @@ export async function applyVoting(
       context
     );
   } catch {
+    throwIfAborted(context);
     return responses[0];
   }
 }
@@ -53,7 +60,7 @@ export async function applySummarization(
 
   const combinedText = responses.join('\n\n---\n\n');
   const prompt = postProcessingConfig.summarization.prompt + combinedText;
-  const summaryModel = (parsedCommand as any).sum_model || parsedCommand.model?.[0] || 'openai';
+  const summaryModel = parsedCommand.sum_model || parsedCommand.model?.[0] || context.provider.defaultModel;
 
   try {
     return await executeModelQuery(
@@ -61,6 +68,7 @@ export async function applySummarization(
       context
     );
   } catch {
+    throwIfAborted(context);
     return combinedText;
   }
 }
@@ -84,11 +92,12 @@ export async function applyDifference(
     responses.map((r, i) => `Response ${i + 1}:\n${r}`).join('\n\n---\n\n') +
     `\n\nProvide a summary that highlights what's different between these responses.`;
 
-  const diffModel = (parsedCommand as any).diff_model || parsedCommand.model?.[0] || 'openai';
+  const diffModel = parsedCommand.diff_model || parsedCommand.model?.[0] || context.provider.defaultModel;
 
   try {
     return await executeModelQuery({ modelName: diffModel, temp: 0.5, prompt: diffPrompt }, context);
   } catch {
+    throwIfAborted(context);
     return responses.join('\n\n---\n\n');
   }
 }
@@ -100,7 +109,7 @@ export async function applyExpansion(
   context: FlareContext
 ): Promise<string> {
   const baseResponse = responses[0];
-  const expansionModel = (parsedCommand as any).exp_model || parsedCommand.model?.[0] || 'openai';
+  const expansionModel = parsedCommand.exp_model || parsedCommand.model?.[0] || context.provider.defaultModel;
 
   const expansionPrompt =
     responses.length === 1
@@ -110,6 +119,7 @@ export async function applyExpansion(
   try {
     return await executeModelQuery({ modelName: expansionModel, temp: 0.7, prompt: expansionPrompt }, context);
   } catch {
+    throwIfAborted(context);
     return baseResponse;
   }
 }
@@ -129,7 +139,11 @@ export function applyFiltering(responses: string[]): string[] {
   return filtered.length === 0 ? responses : filtered;
 }
 
-/** Apply post-processing pipeline to model results. */
+/**
+ * Apply the post-processing pipeline to model results. Failed results are
+ * ignored. When more than one answer is left at the end (no reducing operation),
+ * they are combined as with `comb`.
+ */
 export async function applyPostProcessing(
   modelResults: Array<ModelQueryResult | string>,
   commands: string[],
@@ -140,16 +154,15 @@ export async function applyPostProcessing(
     throw new Error('No model results provided for post-processing');
   }
 
-  const toResponse = (r: ModelQueryResult | string): string =>
-    typeof r === 'string' ? r : (r.response ?? '');
-
-  if (!Array.isArray(commands) || commands.length === 0) {
-    return toResponse(modelResults[0]);
+  let currentResults: string[] = modelResults.flatMap((r) => {
+    if (typeof r === 'string') return [r];
+    return r.success && r.response !== undefined ? [r.response] : [];
+  });
+  if (currentResults.length === 0) {
+    throw new Error('No successful model results to post-process');
   }
 
-  let currentResults: string[] = modelResults.map(toResponse);
-
-  for (const command of commands) {
+  for (const command of commands ?? []) {
     try {
       switch (command) {
         case 'sum':
@@ -173,8 +186,9 @@ export async function applyPostProcessing(
       }
     } catch {
       // Continue with existing results on failure
+      throwIfAborted(context);
     }
   }
 
-  return currentResults[0];
+  return applyCombination(currentResults);
 }

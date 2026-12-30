@@ -11,15 +11,21 @@ import {
 } from '../postProcessing/index.js';
 import type { FlareContext } from '../config/context.js';
 import type { HttpResponse } from '../transport/types.js';
+import { createProviderConfig } from '../relay/provider.js';
+
+const noGet = async (): Promise<HttpResponse> => {
+  throw new Error('unexpected GET');
+};
 
 function mockContext(response: string): FlareContext {
   return {
     httpClient: {
+      get: noGet,
       async post(): Promise<HttpResponse> {
         return { status: 200, data: { choices: [{ message: { content: response } }] } };
       },
     },
-    keyResolver: () => 'test-key',
+    provider: createProviderConfig({ apiKey: 'rk_test' }),
   };
 }
 
@@ -27,11 +33,12 @@ function mockContext(response: string): FlareContext {
 function failingContext(): FlareContext {
   return {
     httpClient: {
+      get: noGet,
       async post(): Promise<HttpResponse> {
         return { status: 400, data: { error: { message: 'bad request' } } };
       },
     },
-    keyResolver: () => 'test-key',
+    provider: createProviderConfig({ apiKey: 'rk_test' }),
   };
 }
 
@@ -166,10 +173,25 @@ describe('applyExpansion', () => {
 });
 
 describe('applyPostProcessing', () => {
-  it('returns first result when no commands', async () => {
+  it('combines every answer when there are no commands', async () => {
     const ctx = mockContext('');
     const result = await applyPostProcessing(['first', 'second'], [], {}, ctx);
-    expect(result).toBe('first');
+    expect(result).toBe(applyCombination(['first', 'second']));
+  });
+
+  it('combines what filter leaves over', async () => {
+    const answers = ['A valid long response about quantum physics', 'B another answer on different topics'];
+    const result = await applyPostProcessing(answers, ['filter'], {}, mockContext(''));
+    expect(result).toBe(applyCombination(answers));
+  });
+
+  it('ignores failed model results', async () => {
+    const results = [
+      { model: 'a', error: 'boom', success: false },
+      { model: 'b', response: 'only answer', success: true },
+    ];
+    expect(await applyPostProcessing(results, ['comb'], {}, mockContext(''))).toBe('only answer');
+    await expect(applyPostProcessing([results[0]], [], {}, mockContext(''))).rejects.toThrow(/No successful/);
   });
 
   it('applies comb command', async () => {
@@ -201,7 +223,7 @@ describe('applyPostProcessing', () => {
       { model: 'a', response: 'resp1', success: true },
       { model: 'b', response: 'resp2', success: true },
     ];
-    const result = await applyPostProcessing(results, ['vote'], { model: ['openai'] }, ctx);
+    const result = await applyPostProcessing(results, ['vote'], { model: ['auto'] }, ctx);
     expect(result).toBe('voted');
   });
 });

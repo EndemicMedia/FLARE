@@ -46,7 +46,7 @@ function startServer(app) {
 
 describe('setupCors middleware', () => {
 
-  describe('when CORS_ALLOWED_ORIGINS is not set (defaults to *)', () => {
+  describe('when CORS_ALLOWED_ORIGINS is not set (defaults to the Vite dev server)', () => {
     let srv;
 
     before(async () => {
@@ -55,17 +55,20 @@ describe('setupCors middleware', () => {
 
     after((done) => srv.close(done));
 
-    it('should set Access-Control-Allow-Origin: * regardless of request origin', async () => {
+    it('should allow http://localhost:5173', async () => {
+      const res = await axios.get(`${srv.baseUrl}/test`, {
+        headers: { Origin: 'http://localhost:5173' }
+      });
+
+      expect(res.headers['access-control-allow-origin']).to.equal('http://localhost:5173');
+    });
+
+    it('should not allow other origins', async () => {
       const res = await axios.get(`${srv.baseUrl}/test`, {
         headers: { Origin: 'https://example.com' }
       });
 
-      expect(res.headers['access-control-allow-origin']).to.equal('*');
-    });
-
-    it('should set Access-Control-Allow-Origin: * when no origin header is sent', async () => {
-      const res = await axios.get(`${srv.baseUrl}/test`);
-      expect(res.headers['access-control-allow-origin']).to.equal('*');
+      expect(res.headers['access-control-allow-origin']).to.be.undefined;
     });
   });
 

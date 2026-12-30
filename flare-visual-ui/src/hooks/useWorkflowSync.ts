@@ -1,61 +1,57 @@
 /**
- * Hook to auto-sync workflow state to URL and localStorage
+ * Restores the workflow on load (share link, then autosave, then demo) and
+ * keeps the URL hash and the autosave up to date.
  */
-
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
-import { saveToLocalStorage, loadWorkflowFromURL, encodeWorkflowToURL } from '../utils/workflowPersistence';
+import {
+  saveToLocalStorage,
+  loadFromLocalStorage,
+  loadWorkflowFromURL,
+  encodeWorkflowToURL,
+} from '../utils/workflowPersistence';
+import { demoWorkflow } from '../constants/demoWorkflow';
 
-/**
- * Debounce utility
- */
-function debounce<T extends (...args: unknown[]) => void>(
-    func: T,
-    wait: number
-): (...args: Parameters<T>) => void {
-    let timeout: NodeJS.Timeout | null = null;
-    return (...args: Parameters<T>) => {
-        if (timeout) clearTimeout(timeout);
-        timeout = setTimeout(() => func(...args), wait);
-    };
-}
+const SYNC_DELAY_MS = 500;
 
-/**
- * Hook to sync workflow state to URL and localStorage
- */
 export function useWorkflowSync() {
-    const nodes = useFlareWorkflowStore((state) => state.nodes);
-    const edges = useFlareWorkflowStore((state) => state.edges);
-    const syncToURL = useFlareWorkflowStore((state) => state.syncToURL);
-    const loadWorkflow = useFlareWorkflowStore((state) => state.loadWorkflow);
+  const nodes = useFlareWorkflowStore((state) => state.nodes);
+  const edges = useFlareWorkflowStore((state) => state.edges);
+  const syncToURL = useFlareWorkflowStore((state) => state.syncToURL);
+  const loadWorkflow = useFlareWorkflowStore((state) => state.loadWorkflow);
+  const [ready, setReady] = useState(false);
+  // Read once, before anything can rewrite the hash.
+  const [shared] = useState(() => ({
+    hasLink: window.location.hash.startsWith('#workflow='),
+    data: loadWorkflowFromURL(),
+  }));
+  const loadError =
+    shared.hasLink && !shared.data ? 'The shared link could not be read. Your last workflow was loaded instead.' : null;
 
-    // Load from URL on mount
-    useEffect(() => {
-        const urlData = loadWorkflowFromURL();
-        if (urlData) {
-            loadWorkflow(urlData);
-        }
-    }, [loadWorkflow]);
+  useEffect(() => {
+    if (shared.data) {
+      loadWorkflow(shared.data);
+    } else if (useFlareWorkflowStore.getState().nodes.length === 0) {
+      const saved = loadFromLocalStorage();
+      loadWorkflow(saved && saved.nodes.length > 0 ? saved : demoWorkflow());
+    }
+    setReady(true);
+  }, [loadWorkflow, shared]);
 
-    // Sync to URL and localStorage on changes (debounced)
-    useEffect(() => {
-        const debouncedSync = debounce(() => {
-            syncToURL();
-            saveToLocalStorage(nodes, edges);
-        }, 500);
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => {
+      syncToURL();
+      saveToLocalStorage(nodes, edges);
+    }, SYNC_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [ready, nodes, edges, syncToURL]);
 
-        debouncedSync();
-    }, [nodes, edges, syncToURL]);
+  /** Put the workflow into the URL hash and return the shareable URL. */
+  const shareWorkflow = useCallback((): string => {
+    window.history.replaceState(null, '', encodeWorkflowToURL(nodes, edges));
+    return window.location.href;
+  }, [nodes, edges]);
 
-    /**
-     * Serialize the current workflow to the URL hash and return the full
-     * shareable URL so callers can copy it to the clipboard.
-     */
-    const shareWorkflow = useCallback((): string => {
-        const hash = encodeWorkflowToURL(nodes, edges);
-        window.location.hash = hash.replace(/^#/, '');
-        return window.location.href;
-    }, [nodes, edges]);
-
-    return { shareWorkflow };
+  return { shareWorkflow, loadError };
 }

@@ -16,9 +16,9 @@ window.slopcaster.settingsPanel = {
     bot1SystemPrompt: null,
     bot2SystemPrompt: null,
     puterApiTab: null,
-    pollApiTab: null,
+    relayApiTab: null,
     puterModelGroups: null,
-    pollModelGroups: null,
+    relayModelGroups: null,
     
     /**
      * Initialize component
@@ -32,14 +32,14 @@ window.slopcaster.settingsPanel = {
         this.bot1SystemPrompt = document.getElementById('bot1-system-prompt');
         this.bot2SystemPrompt = document.getElementById('bot2-system-prompt');
         this.puterApiTab = document.getElementById('puter-api-tab');
-        this.pollApiTab = document.getElementById('pollinations-api-tab');
+        this.relayApiTab = document.getElementById('relay-api-tab');
         this.puterModelGroups = document.querySelectorAll('.puter-models');
-        this.pollModelGroups = document.querySelectorAll('.pollinations-models');
+        this.relayModelGroups = document.querySelectorAll('.relay-models');
         
         // Set up event listeners
         this.toggleButton.addEventListener('click', () => this.togglePanel());
         this.puterApiTab.addEventListener('click', () => this.switchToProvider('puter'));
-        this.pollApiTab.addEventListener('click', () => this.switchToProvider('pollinations'));
+        this.relayApiTab.addEventListener('click', () => this.switchToProvider('relay'));
         
         // Voice selection
         const userVoiceSelect = document.getElementById('userVoiceSelect');
@@ -57,13 +57,13 @@ window.slopcaster.settingsPanel = {
         // Check Puter availability
         this.checkPuterAvailability();
 
-        // Apply initial provider state: make Pollinations the default active tab
+        // Apply initial provider state: make Relay the default active tab
         this.puterApiTab.classList.remove('api-tab-active');
-        this.pollApiTab.classList.add('api-tab-active');
+        this.relayApiTab.classList.add('api-tab-active');
         this.puterModelGroups.forEach(group => group.style.display = 'none');
-        this.pollModelGroups.forEach(group => group.style.display = '');
-        // Populate Pollinations models in the background
-        window.slopcaster.llm.populatePollinationsModels();
+        this.relayModelGroups.forEach(group => group.style.display = '');
+        // Populate Relay models in the background
+        window.slopcaster.llm.populateRelayModels();
     },
     
     /**
@@ -75,7 +75,7 @@ window.slopcaster.settingsPanel = {
     
     /**
      * Switch to a different LLM provider
-     * @param {string} provider - 'puter' or 'pollinations'
+     * @param {string} provider - 'puter' or 'relay'
      */
     async switchToProvider(provider) {
         const state = window.slopcaster.state;
@@ -88,9 +88,9 @@ window.slopcaster.settingsPanel = {
             
             state.currentApiProvider = 'puter';
             this.puterApiTab.classList.add('api-tab-active');
-            this.pollApiTab.classList.remove('api-tab-active');
+            this.relayApiTab.classList.remove('api-tab-active');
             this.puterModelGroups.forEach(group => group.style.display = '');
-            this.pollModelGroups.forEach(group => group.style.display = 'none');
+            this.relayModelGroups.forEach(group => group.style.display = 'none');
             
             // Reset selection to first Puter model
             const firstPuterOption = this.puterModelGroups[0]?.querySelector('option');
@@ -99,25 +99,26 @@ window.slopcaster.settingsPanel = {
                 this.bot2Select.value = firstPuterOption.value;
             }
             
-        } else if (provider === 'pollinations') {
-            if (this.pollApiTab.disabled) return;
+        } else if (provider === 'relay') {
+            if (this.relayApiTab.disabled) return;
             
-            state.currentApiProvider = 'pollinations';
-            this.pollApiTab.classList.add('api-tab-active');
+            state.currentApiProvider = 'relay';
+            this.relayApiTab.classList.add('api-tab-active');
             this.puterApiTab.classList.remove('api-tab-active');
             this.puterModelGroups.forEach(group => group.style.display = 'none');
-            this.pollModelGroups.forEach(group => group.style.display = '');
+            this.relayModelGroups.forEach(group => group.style.display = '');
             
             // Fetch models if needed
-            await llm.populatePollinationsModels();
+            await llm.populateRelayModels();
             
-            // Reset selection to first Pollinations model
-            const firstPollinationOption = this.pollModelGroups[0]?.querySelector('option');
-            if (firstPollinationOption) {
-                this.bot1Select.value = firstPollinationOption.value;
-                this.bot2Select.value = firstPollinationOption.value;
+            
+            // Reset selection to first Relay model
+            const firstRelayOption = this.relayModelGroups[0]?.querySelector('option');
+            if (firstRelayOption) {
+                this.bot1Select.value = firstRelayOption.value;
+                this.bot2Select.value = firstRelayOption.value;
             } else {
-                console.warn("No Pollinations models available to select.");
+                console.warn("No Relay models available to select.");
             }
         }
     },
@@ -133,12 +134,12 @@ window.slopcaster.settingsPanel = {
             this.puterApiTab.classList.remove('api-tab-active');
             this.puterApiTab.classList.add('opacity-50', 'cursor-not-allowed', 'text-gray-400');
             
-            // Force switch to Pollinations if possible
-            if (!this.pollApiTab.disabled) {
-                // Use setTimeout to ensure event loop processes potential Pollinations fetch later
-                setTimeout(() => this.pollApiTab.click(), 0);
+            // Force switch to Relay if possible
+            if (!this.relayApiTab.disabled) {
+                // Use setTimeout to ensure event loop processes potential Relay fetch later
+                setTimeout(() => this.relayApiTab.click(), 0);
             } else {
-                alert('Puter library failed to load and Pollinations tab is also disabled. LLM functionality may be broken.');
+                alert('Puter library failed to load and Relay tab is also disabled. LLM functionality may be broken.');
             }
         }
     }

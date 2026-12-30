@@ -6,14 +6,15 @@
 import { processFlareCommand } from '../services/processFlareCommand.js';
 import { processFlareResponse } from '../services/processFlareResponse.js';
 import { generateImage } from './routes/generateImage.js';
+import { sendError } from './sendError.js';
 import { httpStatus } from './globals.js';
 import { parseFlareCommand, validateParsedCommand } from '../../packages/core/dist/index.js';
 
-export function setupApiRoutes(app) {
+export function setupApiRoutes(app, context, config) {
   // Main FLARE processing endpoint
   app.post('/process-flare', async (req, res) => {
     try {
-      const { command } = req.body;
+      const { command } = req.body ?? {};
 
       if (!command || typeof command !== 'string' || command.trim() === '') {
         return res.status(httpStatus.BAD_REQUEST).json({
@@ -21,7 +22,13 @@ export function setupApiRoutes(app) {
         });
       }
 
-      const result = await processFlareCommand(command.trim());
+      try {
+        validateParsedCommand(parseFlareCommand(command.trim()));
+      } catch (error) {
+        return res.status(httpStatus.BAD_REQUEST).json({ success: false, error: error.message });
+      }
+
+      const result = await processFlareCommand(command.trim(), context);
 
       res.status(httpStatus.OK).json({
         success: true,
@@ -30,19 +37,15 @@ export function setupApiRoutes(app) {
       });
 
     } catch (error) {
-      console.error("Error processing FLARE command:", error);
-
-      res.status(httpStatus.INTERNAL_ERROR).json({
-        error: error.message || "Internal server error processing FLARE command.",
-        success: false
-      });
+      console.error("Error processing FLARE command:", error.message);
+      sendError(res, error);
     }
   });
 
   // Text processing endpoint - processes documents with embedded FLARE commands
   app.post('/process-text', async (req, res) => {
     try {
-      const { text } = req.body;
+      const { text } = req.body ?? {};
 
       if (!text || typeof text !== 'string' || text.trim() === '') {
         return res.status(httpStatus.BAD_REQUEST).json({
@@ -50,7 +53,7 @@ export function setupApiRoutes(app) {
         });
       }
 
-      const processedText = await processFlareResponse(text.trim());
+      const processedText = await processFlareResponse(text.trim(), context);
 
       res.status(httpStatus.OK).json({
         success: true,
@@ -60,12 +63,8 @@ export function setupApiRoutes(app) {
       });
 
     } catch (error) {
-      console.error("Error processing text with FLARE commands:", error);
-
-      res.status(httpStatus.INTERNAL_ERROR).json({
-        error: error.message || "Internal server error processing text.",
-        success: false
-      });
+      console.error("Error processing text with FLARE commands:", error.message);
+      sendError(res, error);
     }
   });
 
@@ -74,7 +73,7 @@ export function setupApiRoutes(app) {
   // convert FLARE syntax into an editable graph.
   app.post('/parse-flare', (req, res) => {
     try {
-      const { command } = req.body;
+      const { command } = req.body ?? {};
 
       if (!command || typeof command !== 'string' || command.trim() === '') {
         return res.status(httpStatus.BAD_REQUEST).json({
@@ -100,14 +99,15 @@ export function setupApiRoutes(app) {
   });
 
   // Image generation endpoint
-  app.post('/generate-image', generateImage);
+  app.post('/generate-image', generateImage(context, config));
 
   // Health check endpoint
   app.get('/health', (req, res) => {
     res.status(httpStatus.OK).json({
       status: 'healthy',
       timestamp: new Date().toISOString(),
-      version: '2.0.0'
+      version: '2.0.0',
+      relayKeyConfigured: Boolean(context.provider.authHeaders().Authorization)
     });
   });
 }

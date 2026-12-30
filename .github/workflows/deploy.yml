@@ -3,15 +3,14 @@ name: Test & Deploy Pages
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,24 +23,32 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/core/package-lock.json
 
-      - name: Install root dependencies
+      # postinstall also installs packages/core
+      - name: Install dependencies
         run: npm ci
-
-      - name: Install core package dependencies
-        run: npm ci
-        working-directory: packages/core
 
       - name: Build @flare/core
-        run: npm run build
+        run: npm run build:core
+
+      - name: Run core tests
+        run: npm test
         working-directory: packages/core
 
-      - name: Run unit tests
+      - name: Run backend unit tests
         run: npm run test:unit
+
+      - name: Run backend end-to-end tests (in process, mock relay)
+        run: npm run test:e2e
 
   build-ui:
     needs: test-backend
     runs-on: ubuntu-latest
+    env:
+      VITE_BASE_PATH: /FLARE/app/
     steps:
       - uses: actions/checkout@v5
 
@@ -49,7 +56,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: flare-visual-ui/package-lock.json
+          cache-dependency-path: |
+            packages/core/package-lock.json
+            flare-visual-ui/package-lock.json
 
       - name: Install core package dependencies
         run: npm ci
@@ -63,6 +72,10 @@ jobs:
         run: npm ci
         working-directory: flare-visual-ui
 
+      - name: Lint UI
+        run: npm run lint
+        working-directory: flare-visual-ui
+
       - name: Run UI tests
         run: npx vitest run
         working-directory: flare-visual-ui
@@ -70,26 +83,49 @@ jobs:
       - name: Build UI
         run: npm run build
         working-directory: flare-visual-ui
-        env:
-          VITE_BASE_PATH: /FLARE/app/
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+        working-directory: flare-visual-ui
+
+      - name: Run UI end-to-end tests
+        run: npm run test:e2e
+        working-directory: flare-visual-ui
 
       - name: Assemble site
         run: |
-          mkdir -p _site/app
+          mkdir -p _site/app _site/shared
           cp -r flare-visual-ui/dist/* _site/app/
+          cp packages/core/dist/relay-client.js _site/shared/
           cp landing/index.html _site/
           cp -r llm-comparison-tool _site/llm-comparison-tool
+          rm _site/llm-comparison-tool/dashboard.thml  # unused draft that still calls the previous provider
           cp -r Slopcaster _site/slopcaster
           cp -r simple-routing _site/simple-routing
           touch _site/.nojekyll
 
+      - name: Smoke check site
+        run: |
+          for page in index.html app/index.html llm-comparison-tool/index.html slopcaster/index.html simple-routing/index.html; do
+            test -s "_site/$page" || { echo "missing $page"; exit 1; }
+          done
+          grep -q '/FLARE/app/assets/' _site/app/index.html
+          node -e "import('./_site/shared/relay-client.js').then((m) => { if (!m.createBrowserRelayClient) process.exit(1) })"
+          if grep -rIl 'pollinations\.ai' _site; then echo "previous provider still referenced"; exit 1; fi
+          if grep -rIlE '\b(sk|rk|pk)_[A-Za-z0-9]{24,}' _site; then echo "committed key in site"; exit 1; fi
+
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: _site
 
   deploy:
     needs: build-ui
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -1,17 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { executeModelQuery } from '../models/executeQuery.js';
 import { queryMultipleModels } from '../models/queryMultiple.js';
-import { FetchHttpClient } from '../transport/fetchAdapter.js';
 import type { FlareContext } from '../config/context.js';
 import type { HttpClient, HttpResponse } from '../transport/types.js';
+import { createProviderConfig } from '../relay/provider.js';
 
 function mockContext(httpClient: HttpClient): FlareContext {
-  return { httpClient, keyResolver: () => 'test-key' };
+  return { httpClient, provider: createProviderConfig({ apiKey: 'rk_test' }) };
 }
+
+const noGet = async (): Promise<HttpResponse> => {
+  throw new Error('unexpected GET');
+};
 
 function mockHttp(responses: Array<{ status: number; data: unknown }>): HttpClient {
   let callIndex = 0;
   return {
+    get: noGet,
     async post(): Promise<HttpResponse> {
       const resp = responses[callIndex] ?? responses[responses.length - 1];
       callIndex++;
@@ -52,9 +57,9 @@ describe('executeModelQuery', () => {
     const postSpy = vi.spyOn(http, 'post');
     const ctx = mockContext(http);
 
-    const promise = executeModelQuery({ prompt: 'hi' }, ctx);
+    const assertion = expect(executeModelQuery({ prompt: 'hi' }, ctx)).rejects.toThrow(/Bad request/);
     await vi.runAllTimersAsync();
-    await expect(promise).rejects.toThrow(/Bad request/);
+    await assertion;
     expect(postSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -70,10 +75,10 @@ describe('executeModelQuery', () => {
     await expect(promise).resolves.toBe('ok');
   });
 
-  it('retries on 5xx', async () => {
+  it('retries on 502 and 504', async () => {
     const http = mockHttp([
-      { status: 500, data: {} },
-      { status: 503, data: {} },
+      { status: 502, data: {} },
+      { status: 504, data: {} },
       successResponse('finally'),
     ]);
     const ctx = mockContext(http);
@@ -84,39 +89,37 @@ describe('executeModelQuery', () => {
   });
 
   it('throws after exhausting retries', async () => {
-    const http = mockHttp([{ status: 500, data: {} }]);
+    const http = mockHttp([{ status: 502, data: {} }]);
     const ctx = mockContext(http);
 
-    const promise = executeModelQuery({ prompt: 'hi' }, ctx);
+    const assertion = expect(executeModelQuery({ prompt: 'hi' }, ctx)).rejects.toThrow(/after 3 attempts/);
     await vi.runAllTimersAsync();
-    await expect(promise).rejects.toThrow(/after 3 attempts/);
+    await assertion;
   });
 
-  it('throws on malformed response', async () => {
+  it('throws on malformed response without retrying', async () => {
     const http = mockHttp([{ status: 200, data: { unexpected: true } }]);
+    const postSpy = vi.spyOn(http, 'post');
     const ctx = mockContext(http);
 
-    const promise = executeModelQuery({ prompt: 'hi' }, ctx);
-    await vi.runAllTimersAsync();
-    await expect(promise).rejects.toThrow(/invalid response/i);
+    await expect(executeModelQuery({ prompt: 'hi' }, ctx)).rejects.toThrow(/invalid response/i);
+    expect(postSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('omits temperature for openai model', async () => {
+  it('sends temperature for every model and maps legacy ids to auto', async () => {
     const postFn = vi.fn().mockResolvedValue(successResponse('x'));
-    const ctx = mockContext({ post: postFn });
+    const ctx = mockContext({ post: postFn, get: noGet });
 
     await executeModelQuery({ prompt: 'hi', modelName: 'openai', temp: 0.9 }, ctx);
-    const body = postFn.mock.calls[0][1];
-    expect(body).not.toHaveProperty('temperature');
+    expect(postFn.mock.calls[0][1]).toMatchObject({ model: 'auto', temperature: 0.9 });
   });
 
-  it('includes temperature for non-openai models', async () => {
+  it('keeps relay model ids and a temperature of 0', async () => {
     const postFn = vi.fn().mockResolvedValue(successResponse('x'));
-    const ctx = mockContext({ post: postFn });
+    const ctx = mockContext({ post: postFn, get: noGet });
 
-    await executeModelQuery({ prompt: 'hi', modelName: 'mistral', temp: 0.9 }, ctx);
-    const body = postFn.mock.calls[0][1];
-    expect(body.temperature).toBe(0.9);
+    await executeModelQuery({ prompt: 'hi', modelName: 'glm-5.3@synthetic', temp: 0 }, ctx);
+    expect(postFn.mock.calls[0][1]).toMatchObject({ model: 'glm-5.3@synthetic', temperature: 0 });
   });
 });
 
@@ -125,7 +128,7 @@ describe('queryMultipleModels', () => {
     const postFn = vi.fn()
       .mockResolvedValueOnce(successResponse('response1'))
       .mockResolvedValueOnce(successResponse('response2'));
-    const ctx = mockContext({ post: postFn });
+    const ctx = mockContext({ post: postFn, get: noGet });
 
     const results = await queryMultipleModels(['mistral', 'openai'], 'test', 0.7, ctx);
     expect(results).toHaveLength(2);
@@ -139,7 +142,7 @@ describe('queryMultipleModels', () => {
     const postFn = vi.fn()
       .mockResolvedValueOnce(successResponse('ok'))
       .mockResolvedValueOnce({ status: 400, data: { error: { message: 'fail' } } });
-    const ctx = mockContext({ post: postFn });
+    const ctx = mockContext({ post: postFn, get: noGet });
 
     const results = await queryMultipleModels(['a', 'b'], 'test', 0.7, ctx);
     expect(results[0].success).toBe(true);

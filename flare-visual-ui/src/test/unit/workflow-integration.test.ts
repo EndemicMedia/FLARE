@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
+import { compileGraphToFlare } from '../../utils/graphToFlare';
 
 describe('Workflow Integration', () => {
   beforeEach(() => {
@@ -293,8 +294,14 @@ describe('Workflow Integration', () => {
       data: { operation: 'vote', status: 'idle' },
     });
 
-    // Simulate compilation (this would be done by a compiler service)
-    const compiledFlare = '{ flare model:openai,mistral temp:0.8 vote `Explain renewable energy` }';
+    const [input, temperature, model, vote] = useFlareWorkflowStore.getState().nodes;
+    store.addEdge({ source: input.id, target: model.id });
+    store.addEdge({ source: temperature.id, target: model.id });
+    store.addEdge({ source: model.id, target: vote.id });
+
+    const { nodes: current, edges } = useFlareWorkflowStore.getState();
+    const compiledFlare = compileGraphToFlare(current, edges).flareCommand!;
+    expect(compiledFlare).toBe('{ flare model:openai,mistral temp:0.8 vote `Explain renewable energy` }');
     store.setCompiledFlare(compiledFlare);
 
     expect(useFlareWorkflowStore.getState().compiledFlare).toBe(compiledFlare);

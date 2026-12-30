@@ -1,197 +1,148 @@
-import type { Node, Edge } from 'reactflow';
+/**
+ * Runs a workflow: the commands of the compiler for text, relay jobs for images.
+ */
+import type { HttpClient } from '@flare/core';
 import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
-import type { ImageGenerationNodeData } from '../components/nodes/ImageGenerationNode';
-import {
-  executeFlareCommand as engineExecuteFlareCommand,
-  buildImageUrl,
-} from '../engine';
+import { describeError, executeFlareCommand, generateImage } from '../engine';
+import type { FlareNode, ImageGenerationNodeData, TextInputNodeData } from '../types/nodes';
+import type { FlareEdge } from '../types/edges';
+import { compileGraphToFlare, type CompiledWorkflow } from './graphToFlare';
+import { beginNodeRun } from './runController';
+import { holdImageUrl, releaseImageUrls } from './imageUrls';
 import { logger } from './logger';
 
-interface FlareCommandParams {
-  models: string[];
-  temperature: number;
-  postProcessing?: string[];
-  prompt: string;
+export interface ExecuteOptions {
+  signal?: AbortSignal;
+  httpClient?: HttpClient;
 }
 
-export function buildFlareCommand(params: FlareCommandParams): string {
-  const modelStr = params.models.join(',');
-  const tempStr = params.temperature !== 1.0 ? ` temp:${params.temperature}` : '';
-  const postProcStr = params.postProcessing && params.postProcessing.length > 0
-    ? ` ${params.postProcessing.join(' ')}`
-    : '';
+const store = () => useFlareWorkflowStore.getState();
 
-  return `{ flare model:${modelStr}${tempStr}${postProcStr} \`${params.prompt}\` }`;
-}
-
-/**
- * Execute a FLARE command using the client-side engine (no backend needed).
- * Returns the final post-processed result text.
- */
-export async function executeFlareCommand(command: string): Promise<string> {
-  const { result } = await engineExecuteFlareCommand(command);
-  return result;
-}
-
-/**
- * Executes a single image generation node — builds the Pollinations image URL
- * directly in the browser (images are generated on-demand when fetched).
- */
-function executeImageGenerationNode(node: Node<ImageGenerationNodeData>) {
-  const { setNodeStatus, updateNode } = useFlareWorkflowStore.getState();
-
-  setNodeStatus(node.id, 'running');
-
-  try {
-    const { prompt, model, width, height, seed, enhance, nologo } = node.data;
-
-    if (!prompt) {
-      throw new Error('Prompt is required');
-    }
-
-    const imageUrl = buildImageUrl({
-      prompt,
-      model,
-      width,
-      height,
-      seed: seed ?? undefined,
-      enhance,
-      nologo,
-    });
-
-    updateNode(node.id, { imageUrl, status: 'success', error: undefined });
-    setNodeStatus(node.id, 'success', { imageUrl });
-    } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : 'Generation failed';
-    setNodeStatus(node.id, 'error', null, errorMessage);
-    updateNode(node.id, { status: 'error', error: errorMessage });
-  }
-}
-
+/** Throws with the collected messages when any part of the workflow failed. */
 export async function executeWorkflow(
-  nodes: Node[],
-  _edges: Edge[]
+  nodes: FlareNode[],
+  edges: FlareEdge[],
+  options: ExecuteOptions = {}
 ): Promise<void> {
-  const { setNodeStatus, updateNode } = useFlareWorkflowStore.getState();
-
-  // 1. Identify workflow types
-  const inputNodes = nodes.filter((n) => n.type === 'textInput');
-  const modelNodes = nodes.filter((n) => n.type === 'modelQuery');
-  const outputNodes = nodes.filter((n) => n.type === 'output');
   const imageNodes = nodes.filter((n) => n.type === 'imageGeneration');
-  const postProcNodes = nodes.filter((n) => n.type === 'postProcessing');
-  const flareCommandNodes = nodes.filter((n) => n.type === 'flareCommand');
+  const hasModels = nodes.some((n) => n.type === 'modelQuery');
+  const compiled = hasModels ? compileGraphToFlare(nodes, edges) : null;
+  const workflows = compiled?.workflows ?? [];
+  const errors = [...(compiled?.errors ?? [])];
 
-  const hasTextWorkflow = inputNodes.length > 0 && modelNodes.length > 0 && outputNodes.length > 0;
-  const hasImageWorkflow = imageNodes.length > 0;
-  const hasNestedWorkflow = flareCommandNodes.length > 0;
-
-  if (!hasTextWorkflow && !hasImageWorkflow && !hasNestedWorkflow) {
-    throw new Error('Incomplete workflow. Add Text Input + Model + Output OR Image Generation OR Nested Workflow node.');
+  if (workflows.length === 0 && imageNodes.length === 0) {
+    throw new Error(
+      errors[0] ?? 'Incomplete workflow. Add Text Input + Model + Output, or an Image Generation node.'
+    );
   }
 
-  // 2. Execute Image Generation Nodes (Independent)
-  imageNodes.forEach(node => executeImageGenerationNode(node));
+  // Clear the previous results of everything about to run.
+  for (const workflow of workflows) {
+    workflow.outputIds.forEach((id) => store().updateNode(id, { content: null, imageUrl: undefined }));
+    workflow.modelNodeIds.forEach((id) => store().updateNode(id, { result: undefined }));
+  }
 
-  // 3. Execute Text Workflow (if valid)
-  let textPromise = Promise.resolve();
+  const results = await Promise.all([
+    runTextWorkflows(workflows, options),
+    ...imageNodes.map((node) => runImageNode(node, nodes, edges, options)),
+  ]);
+  if (options.signal?.aborted) return;
 
-  if (hasTextWorkflow) {
-    const inputNode = inputNodes[0];
-    const prompt = inputNode.data.text || '';
+  errors.push(...results.flat());
+  if (errors.length > 0) throw new Error([...new Set(errors)].join('\n'));
+}
 
-    if (prompt.trim()) {
-      // Collect models
-      // Support both new single-model nodes and legacy multi-model
-      const allModels = new Set<string>();
-      modelNodes.forEach(node => {
-        if (node.data.model) allModels.add(node.data.model);
-        if (node.data.models) node.data.models.forEach((m: string) => allModels.add(m));
-      });
+async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteOptions): Promise<string[]> {
+  const answers = new Map<string, string[]>();
+  const failures = new Map<string, string>();
+  const errors: string[] = [];
+  const ids = (w: CompiledWorkflow) => [...w.modelNodeIds, ...w.postNodeIds, ...w.outputIds];
 
-      const models = Array.from(allModels);
+  workflows.flatMap(ids).forEach((id) => store().setNodeStatus(id, 'loading'));
 
-      // Get config from first model node (simplified execution)
-      const firstModel = modelNodes[0];
-      const temperature = firstModel.data.temperature || 1.0;
+  await Promise.all(
+    workflows.map(async (workflow) => {
+      logger.debug('Executing FLARE command:', workflow.text);
+      try {
+        const { result, modelResponses } = await executeFlareCommand(workflow.text, options);
+        if (options.signal?.aborted) return;
 
-      // Collect post-processing
-      const postProcessingOps: string[] = [];
-      postProcNodes.forEach(node => {
-        if (node.data.operation) postProcessingOps.push(node.data.operation);
-      });
-      // Also check legacy post-processing on model node
-      if (firstModel.data.postProcessing) {
-        postProcessingOps.push(firstModel.data.postProcessing);
-      }
-
-      const command = buildFlareCommand({
-        models: models.length > 0 ? models : ['mistral'],
-        temperature,
-        postProcessing: postProcessingOps,
-        prompt
-      });
-
-      logger.debug('Executing FLARE command:', command);
-
-      // Set loading states
-      modelNodes.forEach(n => setNodeStatus(n.id, 'loading'));
-      outputNodes.forEach(n => setNodeStatus(n.id, 'loading'));
-      postProcNodes.forEach(n => setNodeStatus(n.id, 'loading'));
-
-      textPromise = (async () => {
-        try {
-          // Execute entirely client-side via the FLARE engine
-          const { result } = await engineExecuteFlareCommand(command);
-
-          outputNodes.forEach(n => {
-            setNodeStatus(n.id, 'completed', result);
-            updateNode(n.id, { content: result, error: undefined });
-          });
-          modelNodes.forEach(n => setNodeStatus(n.id, 'completed'));
-          postProcNodes.forEach(n => setNodeStatus(n.id, 'completed'));
-        } catch (error: unknown) {
-          const msg = error instanceof Error ? error.message : 'Unknown error';
-          outputNodes.forEach(n => {
-            setNodeStatus(n.id, 'error', null, msg);
-            updateNode(n.id, { content: null, error: msg });
-          });
-          modelNodes.forEach(n => setNodeStatus(n.id, 'error', null, msg));
+        for (const nodeId of workflow.modelNodeIds) {
+          const node = store().getNode(nodeId);
+          const data = node?.data as { model?: string; models?: string[] } | undefined;
+          const own = data?.models?.length ? data.models : [data?.model];
+          const mine = modelResponses.filter((r) => own.includes(r.model));
+          const failed = mine.find((r) => !r.success);
+          const text = mine.filter((r) => r.success).map((r) => r.response).join('\n\n');
+          store().updateNode(nodeId, { result: text || undefined });
+          store().setNodeStatus(nodeId, failed && !text ? 'error' : 'completed', text, failed ? `${failed.model}: ${failed.error}` : undefined);
         }
-      })();
-    } else {
-      console.warn('Text workflow skipped: Empty prompt');
-    }
-  }
-
-  // 4. Execute Nested Workflows (FlareCommand nodes)
-  const nestedPromises = flareCommandNodes.map(async (node) => {
-    setNodeStatus(node.id, 'running');
-
-    try {
-      const subGraph = node.data.subGraph;
-
-      if (!subGraph || !subGraph.nodes || subGraph.nodes.length === 0) {
-        console.warn(`FlareCommand node ${node.id} has empty sub-graph`);
-        setNodeStatus(node.id, 'completed', '(Empty nested workflow)');
-        return;
+        workflow.postNodeIds.forEach((id) => store().setNodeStatus(id, 'completed'));
+        for (const id of workflow.outputIds) answers.set(id, [...(answers.get(id) ?? []), result]);
+      } catch (error: unknown) {
+        if (options.signal?.aborted) return;
+        const message = describeError(error);
+        errors.push(message);
+        [...workflow.modelNodeIds, ...workflow.postNodeIds].forEach((id) => store().setNodeStatus(id, 'error', null, message));
+        workflow.outputIds.forEach((id) => failures.set(id, message));
       }
+    })
+  );
+  if (options.signal?.aborted) return [];
 
-      // Recursively execute sub-graph
-      await executeWorkflow(subGraph.nodes, subGraph.edges || []);
+  for (const id of new Set(workflows.flatMap((w) => w.outputIds))) {
+    const content = answers.get(id)?.join('\n\n---\n\n') ?? null;
+    const error = failures.get(id);
+    store().updateNode(id, { content });
+    store().setNodeStatus(id, error ? 'error' : 'completed', content, error);
+  }
+  return errors;
+}
 
-      // Get result from sub-graph output node
-      const subOutputNode = subGraph.nodes.find((n: Node) => n.type === 'output');
-      const result = subOutputNode?.data?.content || '(Nested workflow completed)';
+async function runImageNode(
+  node: FlareNode,
+  nodes: FlareNode[],
+  edges: FlareEdge[],
+  options: ExecuteOptions
+): Promise<string[]> {
+  const data = node.data as ImageGenerationNodeData;
+  const source = edges
+    .filter((e) => e.target === node.id)
+    .map((e) => nodes.find((n) => n.id === e.source))
+    .find((n) => n?.type === 'textInput');
+  const prompt = source ? (source.data as TextInputNodeData).text : data.prompt;
+  const outputIds = edges
+    .filter((e) => e.source === node.id && nodes.find((n) => n.id === e.target)?.type === 'output')
+    .map((e) => e.target);
+  const all = [node.id, ...outputIds];
+  const signal = beginNodeRun(node.id, options.signal);
 
-      setNodeStatus(node.id, 'success', result);
-    } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : 'Nested workflow execution failed';
-      setNodeStatus(node.id, 'error', null, errorMessage);
-      console.error(`FlareCommand node ${node.id} failed:`, error);
-    }
+  all.forEach((id) => {
+    store().updateNode(id, { imageUrl: undefined });
+    store().setNodeStatus(id, 'running');
   });
-
-  // Await all executions
-  await Promise.all([textPromise, ...nestedPromises]);
+  try {
+    const imageUrl = await generateImage({ ...data, prompt: prompt ?? '' }, { signal, httpClient: options.httpClient });
+    if (signal.aborted) {
+      URL.revokeObjectURL(imageUrl);
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    holdImageUrl(imageUrl);
+    all.forEach((id) => {
+      store().updateNode(id, { imageUrl });
+      store().setNodeStatus(id, 'completed', { imageUrl });
+    });
+    const { nodes: current, history } = store();
+    releaseImageUrls([{ nodes: current }, ...history.past, ...history.future]);
+    return [];
+  } catch (error: unknown) {
+    if (signal.aborted) {
+      // A cancelled run resets its nodes itself; a cancelled node is reset here.
+      if (!options.signal?.aborted) all.forEach((id) => store().setNodeStatus(id, 'idle'));
+      return [];
+    }
+    const message = describeError(error);
+    all.forEach((id) => store().setNodeStatus(id, 'error', null, message));
+    return [message];
+  }
 }

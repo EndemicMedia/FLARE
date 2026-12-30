@@ -6,14 +6,20 @@ Slopcaster is a browser-based tool that lets two AI bots hold an autonomous conv
 
 - Two-bot conversation loop with configurable system prompts
 - TTS audio generation and a media-player-style playback UI (play, pause, prev, next)
-- Provider choice: **Pollinations.ai** (default, no account needed) or **Puter** (requires Puter sign-in)
+- Provider choice: the **relay** at `llm.endemicmedia.com` (default) or **Puter** (requires Puter sign-in)
 - Dark / light mode toggle
 - Export conversation as Markdown or JSON
 - Markdown rendering for bot responses
 
 ## Usage
 
-Open `index.html` directly in a browser — no build step or server required.
+The page imports `../shared/relay-client.js`, so it must be served over HTTP with that bundle next to it (the deploy workflow provides it). Locally, from the repository root:
+
+```bash
+(cd packages/core && npm ci && npm run build)
+mkdir -p shared && cp packages/core/dist/relay-client.js shared/
+npx http-server .
+```
 
 1. Optionally open **Settings** to adjust system prompts, choose a model, or switch the LLM provider.
 2. Type a topic or opening question in the text area.
@@ -26,10 +32,14 @@ Open `index.html` directly in a browser — no build step or server required.
 
 | Provider | Default | Requires account |
 |---|---|---|
-| Pollinations.ai | ✅ | No |
+| Relay (`llm.endemicmedia.com`) | Yes | Keyless where the site is registered, otherwise a relay key |
 | Puter | No | Yes (free) |
 
-Models are fetched dynamically from the Pollinations API (`https://text.pollinations.ai/models`) on first load.
+Relay models come from `GET /v1/models`. To use your own key, open the page with `#api_key=rk_...`; it is saved in this browser only.
+
+Text-to-speech runs as relay audio jobs (Kokoro), one per bot line, generated ahead of playback. A line can take from half a minute to several minutes.
+
+`code.html` is the same page as `index.html`, kept for old links.
 
 ## File Structure
 
@@ -45,6 +55,6 @@ Slopcaster/
 
 ## Local Setup
 
-No dependencies to install. Just open `index.html` in a modern browser (Chrome, Firefox, Safari, Edge).
+See Usage above.
 
-For Puter models, the Puter JS SDK is loaded from CDN (`https://js.puter.com/v2/`). If Puter is unavailable, Pollinations remains fully functional.
+For Puter models, the Puter JS SDK is loaded from CDN (`https://js.puter.com/v2/`). If Puter is unavailable, the relay remains usable.

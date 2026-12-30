@@ -5,8 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Simple LLM Routing</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/marked@4.3.0/marked.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@4.3.0/marked.min.js"
+        integrity="sha384-QsSpx6a0USazT7nK7w8qXDgpSAPhFsb2XtpoLFQ5+X2yFN6hvCKnwEzN8M5FWaJb" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js"
+        integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"
+        integrity="sha384-PlRSzpewlarQuj5alIadXwjNUX+2eNMKwr0f07ShWYLy8B6TjEbm7ZlcN/ScSbwy" crossorigin="anonymous"></script>
+    <!-- Shared relay client (built from packages/core). Saves #api_key=, then uses the saved key or goes keyless. -->
+    <script type="module">
+      import * as relayModule from '../shared/relay-client.js';
+      window.flareRelayModule = relayModule;
+      window.flareRelay = relayModule.createBrowserRelayClient();
+    </script>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -55,7 +65,7 @@
                     <div class="mb-4 border-b border-gray-600 pb-3">
                         <div class="flex">
                             <button id="puter-api-tab" class="px-4 py-2 font-medium rounded-t-lg focus:outline-none api-tab-active">Puter</button>
-                            <button id="pollinations-api-tab" class="px-4 py-2 font-medium rounded-t-lg focus:outline-none">Pollinations</button>
+                            <button id="relay-api-tab" class="px-4 py-2 font-medium rounded-t-lg focus:outline-none">Relay</button>
                         </div>
                     </div>
                     
@@ -84,13 +94,8 @@
                                     <option value="grok-beta">Grok Beta</option>
                                     <option value="o3-mini">OpenAI o3-mini</option>
                                 </optgroup>
-                                <!-- Pollinations Models -->
-                                <optgroup label="Pollinations Models" class="pollinations-models" style="display:none">
-                                    <option value="pollinations:openai">OpenAI</option>
-                                    <option value="pollinations:openai-large">OpenAI Large</option>
-                                    <option value="pollinations:mistral">Mistral</option>
-                                    <option value="pollinations:claude-hybridspace">Claude HybridSpace</option>
-                                    <option value="pollinations:gemini">Gemini</option>
+                                <!-- Relay Models -->
+                                <optgroup label="Relay Models" class="relay-models" style="display:none">
                                 </optgroup>
                             </select>
                             <div class="mt-2">
@@ -121,13 +126,8 @@
                                     <option value="grok-beta">Grok Beta</option>
                                     <option value="o3-mini">OpenAI o3-mini</option>
                                 </optgroup>
-                                <!-- Pollinations Models -->
-                                <optgroup label="Pollinations Models" class="pollinations-models" style="display:none">
-                                    <option value="pollinations:openai">OpenAI</option>
-                                    <option value="pollinations:openai-large">OpenAI Large</option>
-                                    <option value="pollinations:mistral">Mistral</option>
-                                    <option value="pollinations:claude-hybridspace">Claude HybridSpace</option>
-                                    <option value="pollinations:gemini">Gemini</option>
+                                <!-- Relay Models -->
+                                <optgroup label="Relay Models" class="relay-models" style="display:none">
                                 </optgroup>
                             </select>
                             <div class="mt-2">
@@ -243,90 +243,57 @@
     <script>
         // Wait for Puter to be loaded
         document.addEventListener('DOMContentLoaded', async function() {
-            // Ensure puter is available before proceeding
-            if (typeof puter === 'undefined') {
-                alert('Error: Puter library not loaded. Please check your internet connection and try again.');
-                return;
+            function escapeHtml(value) {
+                return String(value ?? '').replace(/[&<>"']/g, c =>
+                    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
             }
-            
-            // Function to fetch and populate Pollinations models
-            async function populatePollutionsModels() {
-                try {
-                    const response = await fetch('https://text.pollinations.ai/models');
-                    const models = await response.json();
-                    
-                    // Get the Pollinations model optgroups
-                    const pollModelGroups = document.querySelectorAll('.pollinations-models');
-                    
-                    // Clear existing options
-                    pollModelGroups.forEach(group => {
-                        group.innerHTML = '';
-                    });
-                    
-                    // Function to check model health with timeout
-                    const checkModelHealth = async (model) => {
-                        const controller = new AbortController();
-                        const timeoutId = setTimeout(() => controller.abort(), 6000); // 6-second timeout
-                        
-                        try {
-                            const healthCheckResponse = await fetch('https://text.pollinations.ai/', {
-                                method: 'POST',
-                                headers: {
-                                    'Content-Type': 'application/json'
-                                },
-                                body: JSON.stringify({
-                                    messages: [{ role: 'user', content: '1+1 = ?' }],
-                                    model: model.name,
-                                    stream: false
-                                }),
-                                signal: controller.signal
-                            });
 
-                            clearTimeout(timeoutId);
-                            return healthCheckResponse.ok ? model : null;
-                        } catch (error) {
-                            clearTimeout(timeoutId);
-                            console.warn(`Health check failed for model ${model.name}:`, error);
-                            return null;
-                        }
-                    };
+            // Messages are untrusted: they only reach innerHTML escaped or through DOMPurify.
+            function renderContent(message, markdown) {
+                // No images or other embeds: they would make the browser call hosts named by the model.
+                if (markdown && window.marked && window.DOMPurify) return DOMPurify.sanitize(marked.parse(String(message)), { FORBID_TAGS: ['img', 'picture', 'source', 'video', 'audio', 'track', 'svg', 'style'], FORBID_ATTR: ['src', 'srcset', 'poster', 'background', 'style'] });
+                return escapeHtml(message).replace(/\n/g, '<br>');
+            }
 
-                    // Perform simultaneous health checks
-                    const healthyModels = await Promise.all(
-                        models.map(model => checkModelHealth(model))
-                    );
-
-                    // Filter out null (failed) models and add successful ones to dropdown
-                    const validModels = healthyModels.filter(model => model !== null);
-                    
-                    validModels.forEach(model => {
-                        // Create option with model name and description
-                        const optionValue = `pollinations:${model.name}`;
-                        const optionText = `${model.description} (${model.name})`;
-                        
-                        // Create option element
-                        const option = document.createElement('option');
-                        option.value = optionValue;
-                        option.textContent = optionText;
-                        
-                        // Add to both Pollinations model groups
-                        pollModelGroups.forEach(group => {
-                            group.appendChild(option.cloneNode(true));
-                        });
-                    });
-                } catch (error) {
-                    console.error('Error fetching Pollinations models:', error);
-                    alert('Failed to load Pollinations models. Using default models.');
+            function describeRelayError(error) {
+                switch (error.code) {
+                    case 'missing_api_key':
+                    case 'origin_not_allowed':
+                        return 'The relay refused this request: this site is not registered, or add your relay key (#api_key=rk_... in the address).';
+                    case 'invalid_api_key':
+                        return 'The saved relay key was rejected.';
+                    case 'rate_limited':
+                        return `Rate limited${error.retryAfterMs ? `, retry in ${Math.ceil(error.retryAfterMs / 1000)} s` : ''}.`;
+                    default:
+                        return error.message;
                 }
             }
-            
+
+            async function populateRelayModels() {
+                let ids;
+                try {
+                    if (!window.flareRelay) throw new Error('The relay client (../shared/relay-client.js) could not be loaded.');
+                    ids = (await window.flareRelay.listModels()).map(model => model.id);
+                } catch (error) {
+                    console.error('Error fetching relay models:', error);
+                    ids = window.flareRelayModule ? [...window.flareRelayModule.fallbackModelIds] : [];
+                    alert(`Could not load the model list. ${describeRelayError(error)}`);
+                }
+                document.querySelectorAll('.relay-models').forEach(group => {
+                    group.replaceChildren(...ids.map(id => new Option(id, `relay:${id}`)));
+                });
+                if (currentApiProvider === 'relay' && ids.length) {
+                    bot1Select.value = bot2Select.value = `relay:${ids[0]}`;
+                }
+            }
+
             // Global variables
             let conversationHistory = [];
             let isConversationActive = false;
             let currentBot = 1;
             let waitingForUserInterruption = false;
-            let pollutionsModelsPopulated = false; // Flag to track if Pollinations models have been populated
-            let currentApiProvider = 'pollinations'; // 'puter' or 'pollinations'
+            let relayModelsPopulated = false;
+            let currentApiProvider = 'relay'; // 'puter' or 'relay'
             
             // DOM elements
             const bot1Select = document.getElementById('bot1-model');
@@ -352,52 +319,41 @@
 
             // API Provider Tabs
             const puterApiTab = document.getElementById('puter-api-tab');
-            const pollApiTab = document.getElementById('pollinations-api-tab');
+            const relayApiTab = document.getElementById('relay-api-tab');
             const puterModelGroup = document.querySelectorAll('.puter-models');
-            const pollModelGroup = document.querySelectorAll('.pollinations-models');
+            const relayModelGroup = document.querySelectorAll('.relay-models');
             
-            // Initialize UI to Pollinations as default provider
+            // The relay is the default provider
             puterApiTab.classList.remove('api-tab-active');
-            pollApiTab.classList.add('api-tab-active');
+            relayApiTab.classList.add('api-tab-active');
             puterModelGroup.forEach(group => group.style.display = 'none');
-            pollModelGroup.forEach(group => group.style.display = '');
-            // Populate Pollinations models in the background on page load
-            populatePollutionsModels().then(() => { pollutionsModelsPopulated = true; });
+            relayModelGroup.forEach(group => group.style.display = '');
+            if (typeof puter === 'undefined') puterApiTab.disabled = true;
+            populateRelayModels().then(() => { relayModelsPopulated = true; });
 
             // API Provider Tab Switching
             puterApiTab.addEventListener('click', () => {
                 currentApiProvider = 'puter';
                 puterApiTab.classList.add('api-tab-active');
-                pollApiTab.classList.remove('api-tab-active');
-                
-                // Show Puter models, hide Pollinations models
+                relayApiTab.classList.remove('api-tab-active');
                 puterModelGroup.forEach(group => group.style.display = '');
-                pollModelGroup.forEach(group => group.style.display = 'none');
-                
-                // Reset model selections to first Puter model
+                relayModelGroup.forEach(group => group.style.display = 'none');
                 bot1Select.selectedIndex = 0;
                 bot2Select.selectedIndex = 0;
             });
 
-            pollApiTab.addEventListener('click', async () => {
-                currentApiProvider = 'pollinations';
-                pollApiTab.classList.add('api-tab-active');
+            relayApiTab.addEventListener('click', async () => {
+                currentApiProvider = 'relay';
+                relayApiTab.classList.add('api-tab-active');
                 puterApiTab.classList.remove('api-tab-active');
-                
-                // Show Pollinations models, hide Puter models
                 puterModelGroup.forEach(group => group.style.display = 'none');
-                pollModelGroup.forEach(group => group.style.display = '');
-                
-                // Populate Pollinations models only on first click
-                if (!pollutionsModelsPopulated) {
-                    console.log('First click on Pollinations tab - populating models');
-                    await populatePollutionsModels();
-                    pollutionsModelsPopulated = true;
+                relayModelGroup.forEach(group => group.style.display = '');
+                if (!relayModelsPopulated) {
+                    await populateRelayModels();
+                    relayModelsPopulated = true;
                 }
-                
-                // Reset model selections to first Pollinations model
-                bot1Select.selectedIndex = puterModelGroup[0].children.length;
-                bot2Select.selectedIndex = puterModelGroup[0].children.length;
+                const first = relayModelGroup[0].querySelector('option');
+                if (first) bot1Select.value = bot2Select.value = first.value;
             });
             const autoScroll = document.getElementById('auto-scroll');
             
@@ -414,7 +370,7 @@
                 return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             }
             
-            function appendMessage(sender, message, model) {
+            function appendMessage(sender, message, model, isError = false) {
                 // Create message timestamp
                 const timestamp = getTimestamp();
                 
@@ -438,19 +394,7 @@
                 // Generate avatar initials
                 let initials = sender === 'User' ? 'U' : sender === 'Bot 1' ? 'B1' : 'B2';
                 
-                // Process markdown if enabled
-                let processedMessage = message;
-                if (enableMarkdown.checked && sender !== 'User') {
-                    try {
-                        processedMessage = marked.parse(message);
-                    } catch (e) {
-                        console.error("Error parsing markdown:", e);
-                        processedMessage = message;
-                    }
-                } else {
-                    // Simple text formatting with line breaks
-                    processedMessage = message.replace(/\n/g, '<br>');
-                }
+                const processedMessage = renderContent(message, enableMarkdown.checked && sender !== 'User');
                 
                 let avatarHtml = '';
                 if (enableAvatar.checked) {
@@ -471,7 +415,7 @@
                         ${enableAvatar.checked ? avatarHtml : ''}
                         <div class="flex-grow ${enableAvatar.checked ? 'ml-2' : ''}">
                             <div class="font-medium ${sender === 'User' ? 'text-blue-400' : sender === 'Bot 1' ? 'text-green-400' : 'text-purple-400'}">
-                                ${sender} ${model ? `(${model})` : ''} ${timestampHtml}
+                                ${escapeHtml(sender)} ${model ? `(${escapeHtml(model)})` : ''} ${timestampHtml}
                             </div>
                             <div class="p-3 rounded-lg ${senderClass} mt-1 overflow-x-auto">
                                 <div class="prose prose-invert max-w-none">${processedMessage}</div>
@@ -490,7 +434,8 @@
                     sender,
                     message,
                     model,
-                    timestamp
+                    timestamp,
+                    isError
                 });
                 
                 // Enable copy and save buttons if there's content
@@ -530,7 +475,7 @@
                         ${enableAvatar.checked ? avatarHtml : ''}
                         <div class="flex-grow ${enableAvatar.checked ? 'ml-2' : ''}">
                             <div class="font-medium ${botNumber === 1 ? 'text-green-400' : 'text-purple-400'}">
-                                Bot ${botNumber} (${model}) ${timestampHtml}
+                                Bot ${botNumber} (${escapeHtml(model)}) ${timestampHtml}
                             </div>
                             <div class="p-3 rounded-lg ${senderClass} mt-1">
                                 <div class="flex items-center">
@@ -572,6 +517,7 @@
                     // Add all previous conversation history with proper role attribution
                     for (let i = 0; i < conversationHistory.length; i++) {
                         const entry = conversationHistory[i];
+                        if (entry.isError) continue;
                         if (entry.sender === 'User') {
                             messages.push({
                                 role: "user",
@@ -603,45 +549,29 @@
                     console.log(`Sending ${messages.length} messages to ${model} (${currentApiProvider} API)`);
                     console.log(`Full message payload:`, JSON.stringify(messages, null, 2));
                     
-                    let response;
-                    
-                    if (currentApiProvider === 'puter') {
-                        console.log(`Using puter API for Bot ${botNumber}`);
-                        response = await puter.ai.chat(messages, {
-                            model: model,
-                            stream: true
-                        });
-                    } else if (currentApiProvider === 'pollinations') {
-                        console.log(`Using pollinations API for Bot ${botNumber}`);
-                        response = await sendToPollinations(messages, model);
-                    }           
-                    
-                    console.log(`Stream response started for Bot ${botNumber}`);
-                    for await (const part of response) {
-                        if (part?.text) {
-                            fullResponse += part.text;
-                            // console.log(`Received stream chunk from Bot ${botNumber}, total length: ${fullResponse.length}`);
-                            
-                            // Process markdown if enabled
-                            let processedContent = fullResponse;
-                            if (enableMarkdown.checked) {
-                                try {
-                                    processedContent = marked.parse(fullResponse);
-                                } catch (e) {
-                                    console.warn(`Markdown parsing error for Bot ${botNumber}:`, e);
-                                    processedContent = fullResponse.replace(/\n/g, '<br>');
-                                }
-                            } else {
-                                processedContent = fullResponse.replace(/\n/g, '<br>');
-                            }
-                            
-                            const responseContainer = thinkingMessageDiv.querySelector('.rounded-lg');
-                            responseContainer.innerHTML = `<div class="prose prose-invert max-w-none">${processedContent}</div>`;
-                            
-                            if (autoScroll.checked) {
-                                conversationDisplay.scrollTop = conversationDisplay.scrollHeight;
-                            }
+                    const showPartial = (text) => {
+                        fullResponse += text;
+                        const responseContainer = thinkingMessageDiv.querySelector('.rounded-lg');
+                        responseContainer.innerHTML = `<div class="prose prose-invert max-w-none">${renderContent(fullResponse, enableMarkdown.checked)}</div>`;
+                        if (autoScroll.checked) {
+                            conversationDisplay.scrollTop = conversationDisplay.scrollHeight;
                         }
+                    };
+
+                    if (currentApiProvider === 'puter') {
+                        const response = await puter.ai.chat(messages, { model: model, stream: true });
+                        for await (const part of response) {
+                            if (part?.text) showPartial(part.text);
+                        }
+                    } else {
+                        const result = await window.flareRelay.chatStream(
+                            {
+                                model: model.replace(/^relay:/, ''),
+                                messages: messages.map(({ role, content }) => ({ role, content }))
+                            },
+                            showPartial
+                        );
+                        fullResponse = result.content;
                     }
                     
                     // Remove thinking class
@@ -683,119 +613,10 @@
                     }
                     
                     // Add error message
-                    appendMessage(`Bot ${botNumber}`, `Error: ${error.message}`, model);
+                    appendMessage(`Bot ${botNumber}`, `Error: ${describeRelayError(error)}`, model, true);
                     return null;
                 }
             }     
-            
-            async function sendToPollinations(messages, model) {
-                const baseUrl = 'https://text.pollinations.ai/';
-                const pollModel = model.replace('pollinations:', '');
-                
-                // Log the messages being sent to Pollinations
-                console.log('Sending to Pollinations:', JSON.stringify(messages));
-                
-                // Ensure we're sending the complete conversation history in the correct format
-                // The Pollinations API expects an array of messages with role and content
-                const formattedMessages = messages.map(msg => ({
-                    role: msg.role,
-                    content: msg.content
-                }));
-                
-                console.log('Formatted messages for Pollinations:', JSON.stringify(formattedMessages));
-                
-                const response = await fetch(baseUrl, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        messages: formattedMessages,
-                        model: pollModel,
-                        stream: true,
-                        private: true // Add private flag to prevent appearing in public feed
-                    })
-                });
-
-                if (!response.ok) {
-                    throw new Error(`Pollinations API error: ${response.statusText}`);
-                }
-
-                const reader = response.body.getReader();
-                const decoder = new TextDecoder();
-                let buffer = '';
-                let isDone = false;
-
-                return {
-                    [Symbol.asyncIterator]() {
-                        return {
-                            async next() {
-                                if (isDone) {
-                                    return { done: true };
-                                }
-
-                                while (true) {
-                                    const { done, value } = await reader.read();
-                                    
-                                    if (done) {
-                                        isDone = true;
-                                        // Return any remaining text
-                                        if (buffer.trim()) {
-                                            const text = buffer.trim();
-                                            buffer = '';
-                                            return {
-                                                done: false,
-                                                value: { text: text }
-                                            };
-                                        }
-                                        return { done: true };
-                                    }
-                                    
-                                    buffer += decoder.decode(value);
-                                    
-                                    // Try to parse complete JSON chunks
-                                    const lines = buffer.split('\n');
-                                    buffer = lines.pop(); // Keep incomplete line in buffer
-                                    
-                                    let text = '';
-                                    for (const line of lines) {
-                                        if (line.trim().startsWith('data:')) {
-                                            try {
-                                                const jsonData = JSON.parse(line.slice(5).trim());
-                                                
-                                                // Log the received JSON data for debugging
-                                                // console.log('Pollinations response chunk:', jsonData);
-                                                
-                                                // Extract text from different Pollinations response formats
-                                                if (jsonData.choices && jsonData.choices[0]) {
-                                                    const delta = jsonData.choices[0].delta;
-                                                    if (delta && delta.content) {
-                                                        text += delta.content;
-                                                    }
-                                                } else if (jsonData.response) {
-                                                    text += jsonData.response;
-                                                } else if (jsonData.content) {
-                                                    // Handle direct content field if present
-                                                    text += jsonData.content;
-                                                }
-                                            } catch (e) {
-                                                console.error('Error parsing Pollinations response:', e);
-                                            }
-                                        }
-                                    }
-                                    
-                                    if (text) {
-                                        return {
-                                            done: false,
-                                            value: { text: text }
-                                        };
-                                    }
-                                }
-                            }
-                        };
-                    }
-                };
-            }
             
             async function startConversationLoop() {
                 if (!userInput.value.trim()) {
@@ -1057,38 +878,16 @@
                 settingsPanel.classList.toggle('hidden');
             });
             
-            // Toggle markdown rendering
-            enableMarkdown.addEventListener('change', () => {
-                // Redraw messages if needed
-                if (conversationHistory.length > 0) {
-                    conversationDisplay.innerHTML = '';
-                    conversationHistory.forEach(entry => {
-                        appendMessage(entry.sender, entry.message, entry.model);
-                    });
-                }
-            });
-            
-            // Toggle avatars
-            enableAvatar.addEventListener('change', () => {
-                // Redraw messages if needed
-                if (conversationHistory.length > 0) {
-                    conversationDisplay.innerHTML = '';
-                    conversationHistory.forEach(entry => {
-                        appendMessage(entry.sender, entry.message, entry.model);
-                    });
-                }
-            });
-            
-            // Toggle timestamps
-            enableTimestamps.addEventListener('change', () => {
-                // Redraw messages if needed
-                if (conversationHistory.length > 0) {
-                    conversationDisplay.innerHTML = '';
-                    conversationHistory.forEach(entry => {
-                        appendMessage(entry.sender, entry.message, entry.model);
-                    });
-                }
-            });
+            function redrawConversation() {
+                if (conversationHistory.length === 0) return;
+                const entries = conversationHistory;
+                conversationHistory = [];
+                conversationDisplay.innerHTML = '';
+                entries.forEach(entry => appendMessage(entry.sender, entry.message, entry.model, entry.isError));
+            }
+            enableMarkdown.addEventListener('change', redrawConversation);
+            enableAvatar.addEventListener('change', redrawConversation);
+            enableTimestamps.addEventListener('change', redrawConversation);
             
             // Handle keyboard shortcuts
             document.addEventListener('keydown', (e) => {

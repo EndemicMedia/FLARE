@@ -764,6 +764,7 @@
   border: 1px solid var(--border-color, #ced4da);
   border-radius: 6px;
   background: var(--bg-primary, white);
+  color: var(--text-primary, #212529);
   cursor: pointer;
   font-size: 12px;
   transition: border-color 0.15s;

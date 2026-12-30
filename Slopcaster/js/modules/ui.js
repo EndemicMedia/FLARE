@@ -8,6 +8,34 @@ window.slopcaster = window.slopcaster || {};
 
 // UI utility functions
 window.slopcaster.ui = {
+    escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, c =>
+            ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    },
+
+    // Model output is untrusted: it only reaches innerHTML through DOMPurify.
+    renderMarkdown(text) {
+        // No images or other embeds: they would make the browser call hosts named by the model.
+        if (window.marked && window.DOMPurify) return DOMPurify.sanitize(marked.parse(String(text ?? '')), { FORBID_TAGS: ['img', 'picture', 'source', 'video', 'audio', 'track', 'svg', 'style'], FORBID_ATTR: ['src', 'srcset', 'poster', 'background', 'style'] });
+        return this.escapeHtml(text).replace(/\n/g, '<br>');
+    },
+
+    describeRelayError(error) {
+        switch (error.code) {
+            case 'missing_api_key':
+            case 'origin_not_allowed':
+                return 'The relay refused this request: this site is not registered, or add your relay key (#api_key=rk_... in the address).';
+            case 'invalid_api_key':
+                return 'The saved relay key was rejected. Open the page with a new #api_key=rk_... or clear it in the comparison tool.';
+            case 'rate_limited':
+                return `Rate limited${error.retryAfterMs ? `, retry in ${Math.ceil(error.retryAfterMs / 1000)} s` : ''}.`;
+            case 'daily_cap_exceeded':
+                return 'The daily limit is used up.';
+            default:
+                return error.message;
+        }
+    },
+
     /**
      * Get formatted timestamp for messages
      * @returns {string} Formatted time string (HH:MM)

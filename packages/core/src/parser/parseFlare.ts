@@ -1,10 +1,15 @@
 /**
  * Parse a FLARE command string into a structured object.
  *
- * Example: { flare model:openai,mistral temp:0.8 vote `Explain quantum computing` }
+ * Example: { flare model:auto,auto:fast temp:0.8 vote `Explain quantum computing` }
  */
 import type { ParsedFlareCommand, PostProcessingCommand } from '../types/index.js';
 import { patterns, defaults, postProcessingCommands, validation } from './patterns.js';
+import { unescapeFlarePrompt } from './escape.js';
+import { closingBrace } from './braces.js';
+
+const SYNTAX_ERROR = 'Invalid FLARE command syntax. Expected: { flare model:name temp:0.8 vote `prompt` }';
+const NESTED_ERROR = 'Nested FLARE commands are not supported';
 
 export function parseFlareCommand(commandString: string): ParsedFlareCommand {
   if (!commandString || typeof commandString !== 'string') {
@@ -13,12 +18,20 @@ export function parseFlareCommand(commandString: string): ParsedFlareCommand {
 
   const match = commandString.match(patterns.flareCommand);
   if (!match) {
-    throw new Error('Invalid FLARE command syntax. Expected: { flare model:name temp:0.8 vote `prompt` }');
+    // A second command opening means someone tried to nest (or pass two).
+    const openings = commandString.split(patterns.flareStart).length - 1;
+    if (openings > 1 && isNested(commandString)) throw new Error(NESTED_ERROR);
+    throw new Error(SYNTAX_ERROR);
   }
 
-  const [, parametersString, promptText] = match;
+  const [, parametersString, rawPrompt] = match;
 
-  const trimmedPrompt = promptText.trim();
+  // Escaped braces (`\{ flare`) do not match: the backslash precedes the brace.
+  if (/(?<!\\)(?:\\\\)*\{\s*flare\s/.test(rawPrompt)) {
+    throw new Error(NESTED_ERROR);
+  }
+
+  const trimmedPrompt = unescapeFlarePrompt(rawPrompt).trim();
   if (!trimmedPrompt) {
     throw new Error('FLARE command cannot have empty prompt');
   }
@@ -30,30 +43,36 @@ export function parseFlareCommand(commandString: string): ParsedFlareCommand {
     command: trimmedPrompt,
   };
 
-  const parameters = parametersString.trim().split(patterns.parameterSplit);
+  let hasTemp = false;
+  const addOperation = (name: PostProcessingCommand) => {
+    if (!parsed.postProcessing.includes(name)) parsed.postProcessing.push(name);
+  };
 
-  for (const param of parameters) {
-    if (!param.trim()) continue;
+  for (const param of parametersString.trim().split(patterns.parameterSplit)) {
+    if (!param) continue;
 
     const separatorIndex = param.indexOf(':');
     if (separatorIndex === -1) {
       // Standalone post-processing keyword (e.g. "vote")
-      if (postProcessingCommands.has(param.trim())) {
-        parsed.postProcessing.push(param.trim() as PostProcessingCommand);
-        continue;
+      if (!postProcessingCommands.has(param)) {
+        throw new Error(`Unknown FLARE parameter: ${param}`);
       }
-      // Unknown standalone token — skip with warning
+      addOperation(param as PostProcessingCommand);
       continue;
     }
 
-    const key = param.substring(0, separatorIndex).trim();
-    const value = param.substring(separatorIndex + 1).trim();
-
-    if (!key || !value) continue;
+    const key = param.substring(0, separatorIndex);
+    const value = param.substring(separatorIndex + 1);
+    const known = key === 'model' || key === 'temp' || key === 'temperature' || postProcessingCommands.has(key);
+    if (!known) throw new Error(`Unknown FLARE parameter: ${key || param}`);
+    if (!value) throw new Error(`Missing value for FLARE parameter: ${key}`);
 
     switch (key) {
       case 'model': {
-        parsed.model = value.split(',').map(m => m.trim()).filter(m => m.length > 0);
+        if (parsed.model.length > 0) {
+          throw new Error('Duplicate model parameter: list the models as model:a,b');
+        }
+        parsed.model = value.split(',').filter((m) => m.length > 0);
         if (parsed.model.length === 0) {
           throw new Error('At least one model must be specified');
         }
@@ -61,8 +80,10 @@ export function parseFlareCommand(commandString: string): ParsedFlareCommand {
       }
       case 'temp':
       case 'temperature': {
-        const tempValue = parseFloat(value);
-        if (isNaN(tempValue)) {
+        if (hasTemp) throw new Error('Duplicate temperature parameter');
+        hasTemp = true;
+        const tempValue = Number(value);
+        if (!Number.isFinite(tempValue)) {
           throw new Error(`Invalid temperature value: ${value} (must be a number)`);
         }
         if (tempValue < validation.temperature.min || tempValue > validation.temperature.max) {
@@ -72,15 +93,10 @@ export function parseFlareCommand(commandString: string): ParsedFlareCommand {
         break;
       }
       default: {
-        if (postProcessingCommands.has(key)) {
-          parsed.postProcessing.push(key as PostProcessingCommand);
-          if (value && value !== 'true') {
-            (parsed as unknown as Record<string, unknown>)[`${key}_model`] = value;
-          }
-        } else {
-          console.warn(`Unknown FLARE parameter: ${key}`);
+        addOperation(key as PostProcessingCommand);
+        if (value !== 'true') {
+          parsed[`${key}_model` as `${string}_model`] = value;
         }
-        break;
       }
     }
   }
@@ -90,6 +106,14 @@ export function parseFlareCommand(commandString: string): ParsedFlareCommand {
   }
 
   return parsed;
+}
+
+/** True when a command opens before the braces of the first one are closed. */
+function isNested(text: string): boolean {
+  const first = text.search(patterns.flareStart);
+  const end = closingBrace(text, first);
+  const inner = text.slice(first + 1, end === -1 ? text.length : end);
+  return patterns.flareStart.test(inner);
 }
 
 /**

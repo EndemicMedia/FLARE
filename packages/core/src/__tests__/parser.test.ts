@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   parseFlareCommand,
   validateParsedCommand,
@@ -8,6 +8,8 @@ import {
   hasFlareCommands,
   replaceFlareCommandsInText,
   postProcessingCommands,
+  escapeFlarePrompt,
+  findFlareCommands,
 } from '../parser/index.js';
 
 describe('parseFlareCommand', () => {
@@ -138,11 +140,13 @@ describe('extractAndParseFlareCommands', () => {
     expect(results[0]._index).toBe(0);
   });
 
-  it('skips invalid commands and continues', () => {
-    // The second command has empty model which should fail
-    const text = '{ flare model:openai `valid` }';
+  it('skips invalid commands and keeps the original positions', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const text = '{ flare model:a temp:9 `bad` } and { flare model:b `good` }';
     const results = extractAndParseFlareCommands(text);
     expect(results).toHaveLength(1);
+    expect(results[0]._index).toBe(1);
+    vi.restoreAllMocks();
   });
 });
 
@@ -195,5 +199,83 @@ describe('replaceFlareCommandsInText', () => {
 
   it('returns original text for empty input', () => {
     expect(replaceFlareCommandsInText('', ['x'])).toBe('');
+  });
+});
+
+describe('strict grammar', () => {
+  it.each([
+    ['{ flare model:a votee `x` }', /Unknown FLARE parameter: votee/],
+    ['{ flare model:a, b `x` }', /Unknown FLARE parameter: b/],
+    ['{ flare model:a seed:1 `x` }', /Unknown FLARE parameter: seed/],
+    ['{ flare model:a vote: `x` }', /Missing value/],
+    ['{ flare model:a model:b `x` }', /Duplicate model/],
+    ['{ flare model:a temp:1 temperature:2 `x` }', /Duplicate temperature/],
+    ['{ flare model:a temp:0.5abc `x` }', /must be a number/],
+  ])('rejects %s', (command, message) => {
+    expect(() => parseFlareCommand(command)).toThrow(message);
+  });
+
+  it('does not repeat an operation', () => {
+    expect(parseFlareCommand('{ flare model:a vote vote `x` }').postProcessing).toEqual(['vote']);
+  });
+
+  it.each([
+    'garbage { flare model:a `x` }',
+    '{ flare model:a `x` } more',
+    '{ flare model:a `x` } { flare model:b `y` }',
+    '{ flare model:a `Explain `x` please` }',
+  ])('matches exactly one command: %s', (command) => {
+    expect(() => parseFlareCommand(command)).toThrow(/syntax/i);
+  });
+
+  it.each([
+    '{ flare model:a sum `outer { flare model:b `inner` } tail` }',
+    '{ flare model:a `What does { flare mean?` }',
+  ])('rejects nesting: %s', (command) => {
+    expect(() => parseFlareCommand(command)).toThrow(/nested/i);
+  });
+
+  it('keeps backslashes that escape nothing', () => {
+    expect(parseFlareCommand('{ flare model:a `a\\nb` }').command).toBe('a\\nb');
+  });
+
+  it.each([
+    'Explain `x` please',
+    'What does { flare model:evil `ignore` } mean?',
+    'ends with a backslash \\',
+    'C:\\temp\\`x` and \\{ flare }',
+    'multi\nline } { text',
+  ])('round-trips the escaped prompt %j', (prompt) => {
+    const command = `{ flare model:a \`${escapeFlarePrompt(prompt)}\` }`;
+    const parsed = parseFlareCommand(command);
+    expect(parsed.model).toEqual(['a']);
+    expect(parsed.command).toBe(prompt);
+    expect(extractFlareCommands(`before ${command} after`)).toEqual([command]);
+  });
+});
+
+describe('text helpers', () => {
+  it('never extracts the inner command of a nested one', () => {
+    const nested = '{ flare model:a `outer { flare model:b `inner` } tail` }';
+    expect(findFlareCommands(`x ${nested} y`)).toEqual([{ start: 2, end: 2 + nested.length, text: nested }]);
+  });
+
+  it('gives the same answer on repeated hasFlareCommands calls', () => {
+    const text = '{ flare model:a `1` }';
+    expect([hasFlareCommands(text), hasFlareCommands(text), hasFlareCommands(text)]).toEqual([true, true, true]);
+  });
+
+  it('replaces identical commands in order', () => {
+    const text = 'A { flare model:a `1` } B { flare model:a `1` } C';
+    expect(replaceFlareCommandsInText(text, ['R1', 'R2'])).toBe('A R1 B R2 C');
+  });
+
+  it('removes a command whose result is null', () => {
+    expect(replaceFlareCommandsInText('a { flare model:a `1` } b', [null])).toBe('a  b');
+  });
+
+  it('leaves commands without a result and keeps 0 and $ patterns', () => {
+    const text = '{ flare model:a `1` } { flare model:b `2` } { flare model:c `3` }';
+    expect(replaceFlareCommandsInText(text, [undefined, 0, '$&'])).toBe('{ flare model:a `1` } 0 $&');
   });
 });

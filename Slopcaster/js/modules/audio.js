@@ -10,6 +10,31 @@ window.slopcaster = window.slopcaster || {};
 window.slopcaster.audio = {
     // DOM elements - will be set during initialization
     loadingIndicator: null,
+
+    // Aborting cancels the running TTS job; replaced on reset.
+    controller: new AbortController(),
+    // Line the user asked to play while its audio was still being generated.
+    pendingPlayIndex: null,
+
+    reset() {
+        this.controller.abort();
+        this.controller = new AbortController();
+        this.pendingPlayIndex = null;
+    },
+
+    /**
+     * Speak one text through a relay audio job (Kokoro).
+     * @returns {Promise<Blob>}
+     */
+    async generateSpeech(text, voice, signal) {
+        const relay = window.flareRelay;
+        if (!relay) throw new Error('The relay client could not be loaded.');
+        const handle = await relay.startJob('audio', { model: 'colab-kokoro-tts', prompt: text, voice, format: 'mp3' }, { signal });
+        const job = await relay.waitForJob(handle, { signal });
+        const artifact = job.artifacts?.[0];
+        if (!artifact) throw new Error('The audio job returned no file.');
+        return relay.fetchArtifact(artifact.id, { signal });
+    },
     
     /**
      * Initialize audio module
@@ -31,7 +56,7 @@ window.slopcaster.audio = {
         if (speaker.toLowerCase().includes('user')) return userVoiceSelect.value;
         if (speaker.toLowerCase().includes('bot 1')) return bot1VoiceSelect.value;
         if (speaker.toLowerCase().includes('bot 2')) return bot2VoiceSelect.value;
-        return 'echo'; // Fallback
+        return 'af_heart'; // Fallback
     },
     
     /**
@@ -47,7 +72,7 @@ window.slopcaster.audio = {
         const entry = state.conversationHistory[index];
         
         // Only queue for bots, and if not already generated or generating/loading
-        if (entry.sender !== 'User' && !entry.audioUrl && !entry.isGenerating && !entry.isLoading) {
+        if (entry.sender !== 'User' && !entry.isError && !entry.audioUrl && !entry.isGenerating && !entry.isLoading) {
             console.log(`Queueing audio generation for index ${index}: "${entry.message.substring(0,30)}..."`);
             entry.isGenerating = true; // Mark as actively being processed
             entry.isLoading = true; // Mark as loading (used by playLine)
@@ -70,6 +95,7 @@ window.slopcaster.audio = {
         }
         
         state.isProcessingQueue = true;
+        const { signal } = this.controller;
         ui.showLoadingIndicator(); // Show global indicator while processing queue
         
         while (state.audioGenerationQueue.length > 0) {
@@ -90,32 +116,32 @@ window.slopcaster.audio = {
             console.log(`Processing audio fetch for index ${index}`);
             const voice = this.getVoiceForSpeaker(entry.sender);
             
+            let blob = null;
+            let failure = null;
             try {
-                // Add a prefix to encourage conversational tone
-                const textToSpeak = `Say this naturally: ${entry.message}`;
-                const url = `https://text.pollinations.ai/${encodeURIComponent(textToSpeak)}?model=openai-audio&voice=${voice}`;
-                
-                const response = await fetch(url);
-                if (!response.ok) {
-                    const errorText = await response.text();
-                    throw new Error(`TTS API error (${response.status}): ${errorText}`);
-                }
-                
-                const blob = await response.blob();
-                entry.audioUrl = URL.createObjectURL(blob);
-                entry.error = null; // Clear previous error if any
-                console.log(`Audio generated successfully for index ${index}`);
-                
+                blob = await this.generateSpeech(entry.message, voice, signal);
             } catch (error) {
-                console.error(`Error generating audio for index ${index}:`, error);
-                entry.audioUrl = null;
-                entry.error = error.message; // Store error message
-            } finally {
-                entry.isLoading = false; // Mark loading as complete
-                entry.isGenerating = false; // Mark processing as complete
-                conversationDisplay.updateAudioStatus(index); // Update icon
-                // Small delay before next request to avoid rate limiting
-                await new Promise(resolve => setTimeout(resolve, 250));
+                failure = error;
+            }
+            // Cleared meanwhile: the queue and history belong to a new conversation.
+            if (signal.aborted) return;
+
+            // A settings redraw replaces the entry objects while we wait.
+            const current = state.conversationHistory[index];
+            if (failure) {
+                console.error(`Error generating audio for index ${index}:`, failure);
+                current.error = ui.describeRelayError(failure);
+            } else {
+                current.audioUrl = URL.createObjectURL(blob);
+                current.error = null;
+            }
+            current.isLoading = false;
+            current.isGenerating = false;
+            conversationDisplay.updateAudioStatus(index);
+
+            if (this.pendingPlayIndex === index && state.currentPlaybackIndex === index && !state.isConversationActive) {
+                this.pendingPlayIndex = null;
+                if (current.audioUrl) this.playLine(index);
             }
         }
         
@@ -156,6 +182,8 @@ window.slopcaster.audio = {
         playerControls.highlightCurrentLine();
         
         const entry = state.conversationHistory[index];
+        this.pendingPlayIndex = null;
+        if (entry.isError) return;
         
         // --- Handle User Messages ---
         if (entry.sender === 'User') {
@@ -185,7 +213,8 @@ window.slopcaster.audio = {
                 console.log(`Audio for line ${index + 1} is currently loading/generating.`);
             }
             
-            // Indicate loading and return, user needs to press play again or wait
+            // Speech takes a while: play automatically once it is ready.
+            this.pendingPlayIndex = index;
             state.isPlaying = false; // Ensure state is paused
             playerControls.updatePlaybackControls();
             conversationDisplay.updateAudioStatus(index); // Ensure status shows loading/queued
@@ -216,15 +245,9 @@ window.slopcaster.audio = {
             state.isPlaying = true;
             playerControls.updatePlaybackControls(); // Update controls *after* successful play start
             
-            // --- JIT Trigger for NEXT line ---
-            const nextIndex = index + 1;
-            if (nextIndex < state.conversationHistory.length) {
-                const nextEntry = state.conversationHistory[nextIndex];
-                // Trigger generation for the *next* line if it's a bot and audio isn't ready/generating/loading
-                if (nextEntry.sender !== 'User' && !nextEntry.audioUrl && !nextEntry.isGenerating && !nextEntry.isLoading) {
-                    console.log(`Playback started for ${index}, triggering JIT audio generation for next line (index ${nextIndex})`);
-                    this.queueAudioGeneration(nextIndex);
-                }
+            // Generate the next lines ahead of playback: a job takes a while.
+            for (const nextIndex of [index + 1, index + 2]) {
+                if (nextIndex < state.conversationHistory.length) this.queueAudioGeneration(nextIndex);
             }
             
         } catch (error) {

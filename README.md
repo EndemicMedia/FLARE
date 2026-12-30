@@ -18,7 +18,7 @@ FLARE ships as a static site on GitHub Pages — no installation or server requi
 
 ## ✨ Key Features
 
-- 🤖 **Multi-Model Support** - Query multiple models simultaneously via Pollinations.ai
+- 🤖 **Multi-Model Support** - Query multiple models simultaneously through the [relay](https://llm.endemicmedia.com)
 - 🧠 **Intelligent Post-Processing** - Vote, summarize, combine, and analyze responses
 - ⚡ **Runs Entirely in the Browser** - The visual editor needs no backend server
 - 🎨 **Visual Workflow Editor** - Build FLARE commands as node graphs
@@ -29,16 +29,16 @@ FLARE ships as a static site on GitHub Pages — no installation or server requi
 
 The visual editor at [`/app/`](https://endemicmedia.github.io/FLARE/app/) (source: `flare-visual-ui/`) lets you build FLARE workflows as node graphs and run them instantly.
 
-**How execution works:** FLARE commands are executed entirely in your browser by a client-side engine (`flare-visual-ui/src/engine/`). The engine parses the command, queries the selected models in parallel **directly against the Pollinations.ai API**, and applies post-processing — there is no intermediate server.
+**How execution works:** FLARE commands run entirely in your browser on the shared engine (`packages/core`), which queries the selected models in parallel **directly against the relay** at `https://llm.endemicmedia.com`. There is no intermediate FLARE server. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-### 🔑 Bring your own Pollinations API key (optional)
+### 🔑 Relay keys
 
-By default the editor uses a shared default key. To use your own key (you pay for your own usage and control your spending):
+No key is shipped with the site. Without one, requests are sent keyless; this works only if the relay operator has registered the site's origin as a browser app. To use your own relay key (`rk_...`):
 
 - **Settings gear** — open Settings in the editor, paste your key, and Save; or
-- **URL hash** — open the app with `#api_key=YOUR_KEY` appended, e.g. `https://endemicmedia.github.io/FLARE/app/#api_key=YOUR_KEY`. The key is read from the hash and the hash is cleaned from the URL.
+- **URL hash** — open the app with `#api_key=rk_...` appended. The key is read from the hash and removed from the URL.
 
-Either way the key is stored **only in your browser** (localStorage key `flareApiKey`). Use the Settings gear's *Clear* button to revert to the shared default key.
+The key is stored **only in your browser** (localStorage key `flareRelayKey`). Values that do not start with `rk_` are ignored.
 
 ## 🎯 FLARE Command Syntax
 
@@ -52,91 +52,82 @@ FLARE uses an intuitive curly-brace syntax to define AI orchestration commands:
 
 ```javascript
 // Single model query
-{ flare model:mistral `Explain quantum computing` }
+{ flare model:auto `Explain quantum computing` }
 
 // Multiple models with voting
-{ flare model:openai,mistral vote `What is the best programming language?` }
+{ flare model:auto:fast,auto:large vote `What is the best programming language?` }
 
 // Temperature control (0.0 = deterministic, 1.0+ = creative)
-{ flare model:mistral temp:0.1 `Count from 1 to 5` }
-{ flare model:mistral temp:0.9 `Write a creative story opening` }
+{ flare model:auto temp:0.1 `Count from 1 to 5` }
+{ flare model:auto temp:0.9 `Write a creative story opening` }
 ```
 
 ### 🧠 Post-Processing Commands
 
 | Command | Description | Example |
 |---------|-------------|---------|
-| `sum` | Summarize multiple responses | `{ flare model:openai,mistral sum `Explain AI` }` |
-| `vote` | Select the best response | `{ flare model:openai,mistral vote `Rate JavaScript 1-10` }` |
-| `comb` | Combine all responses | `{ flare model:openai,mistral comb `List AI benefits` }` |
-| `diff` | Compare responses | `{ flare model:openai,mistral diff `React vs Vue` }` |
-| `exp` | Expand responses | `{ flare model:mistral exp `Explain machine learning` }` |
-| `filter` | Filter quality responses | `{ flare model:openai,mistral filter `Pros and cons` }` |
+| `sum` | Summarize multiple responses | `{ flare model:auto:fast,auto:large sum `Explain AI` }` |
+| `vote` | Select the best response | `{ flare model:auto:fast,auto:large vote `Rate JavaScript 1-10` }` |
+| `comb` | Combine all responses | `{ flare model:auto:fast,auto:large comb `List AI benefits` }` |
+| `diff` | Compare responses | `{ flare model:auto:fast,auto:large diff `React vs Vue` }` |
+| `exp` | Expand responses | `{ flare model:auto exp `Explain machine learning` }` |
+| `filter` | Filter quality responses | `{ flare model:auto:fast,auto:large filter `Pros and cons` }` |
 
 ### 🎛️ Parameters
 
-- **`model`**: Specify one or more models (see available models below)
+- **`model`**: Specify one or more models (see below)
 - **`temp`**: Control randomness (0.0-2.0, default: 1.0)
-- **Post-processing**: Apply intelligent response processing. If a specific model is not provided for a post-processing command (e.g., `sum:openai`), it will default to the first model specified in the main `model:` parameter. If no models are specified in the main `model:` parameter, it will fall back to `'openai'`.
+- **Post-processing**: `sum`, `vote`, `comb`, `diff`, `exp`, `filter`, applied in the order written. A post-processing step can name its own model (e.g. `sum:auto:large`); otherwise it uses the first model in `model:`. Several answers with no operation that reduces them are combined as with `comb`.
 
-> **Note:** nested FLARE commands (a command inside another command's prompt) are not yet supported — this is part of the recursion roadmap.
+Unknown parameters are errors. Inside a prompt, write `` \` `` for a backtick, `\\` for a backslash and `\{` for a brace.
 
-### 🤖 Available Models
+> **Note:** nested FLARE commands (a command inside another command's prompt) are not supported — this is part of the recursion roadmap.
 
-FLARE integrates with Pollinations.ai and supports these anonymous-tier models:
+### 🤖 Models
 
-| Model | Description | Specialization |
-|-------|-------------|----------------|
-| `mistral` | Mistral Small 3.1 24B | General-purpose, creative writing |
-| `gemini` | Gemini 2.5 Flash Lite | Fast responses, analysis |
-| `nova-fast` | Amazon Nova Micro | Quick processing |
-| `openai` | OpenAI GPT-5 Nano | General-purpose (Note: Does not support `temp` parameter) |
-| `openai-fast` | OpenAI GPT-4.1 Nano | Faster responses |
-| `qwen-coder` | Qwen 2.5 Coder 32B | **Code generation & debugging** |
-| `bidara` | NASA's BIDARA | **Biomimetic design & research** |
-| `midijourney` | MIDIjourney | **Music composition** |
+The relay offers concrete model ids and routing aliases: `auto` (cheapest suitable model), `auto:fast`, `auto:large`, `auto:thinking` and others. What is available depends on your key or the site's registration; the editor reads the current list from the relay. Old ids from earlier releases (`openai`, `mistral`, `gemini`, ...) are sent as `auto`.
 
 ## 🔧 Use Cases
 
 #### Content Generation
 ```javascript
 // Generate multiple perspectives on a topic
-{ flare model:openai,mistral vote `Explain climate change impacts` }
+{ flare model:auto:fast,auto:large vote `Explain climate change impacts` }
 
 // Create comprehensive summaries
-{ flare model:openai,mistral sum `Benefits of renewable energy` }
+{ flare model:auto:fast,auto:large sum `Benefits of renewable energy` }
 ```
 
 #### Research & Analysis
 ```javascript
 // Compare different viewpoints
-{ flare model:openai,mistral diff `Pros and cons of remote work` }
+{ flare model:auto:fast,auto:large diff `Pros and cons of remote work` }
 
 // Expand on technical concepts
-{ flare model:mistral exp `Explain blockchain technology` }
+{ flare model:auto exp `Explain blockchain technology` }
 ```
 
 #### Creative Writing
 ```javascript
 // Generate creative content with controlled randomness
-{ flare model:mistral temp:0.9 `Write a sci-fi story opening` }
+{ flare model:auto temp:0.9 `Write a sci-fi story opening` }
 
 // Combine different creative approaches
-{ flare model:openai,mistral comb `Create a marketing slogan for AI tools` }
+{ flare model:auto:fast,auto:large comb `Create a marketing slogan for AI tools` }
 ```
 
 #### Quality Assurance
 ```javascript
 // Filter and improve content quality
-{ flare model:openai,mistral filter `Write professional email about project delays` }
+{ flare model:auto:fast,auto:large filter `Write professional email about project delays` }
 
 // Vote for the best solution
-{ flare model:openai,mistral vote `Best approach to database optimization` }
+{ flare model:auto:fast,auto:large vote `Best approach to database optimization` }
 ```
 
 ## 🚀 Deployment
 
-The site deploys automatically: every push to `main` triggers the GitHub Actions workflow (`.github/workflows/deploy.yml`), which runs the backend unit tests and the UI test suite, builds the visual editor (with `VITE_BASE_PATH=/FLARE/app/`), assembles the static site (landing page, `/app/`, `/llm-comparison-tool/`, `/slopcaster/`, `/simple-routing/`), and deploys it to GitHub Pages.
+`.github/workflows/deploy.yml` runs on pull requests and on pushes to `main`: core and backend tests, UI lint, unit and Playwright tests, the UI build (with `VITE_BASE_PATH=/FLARE/app/`), and assembly of the static site (landing page, `/app/`, `/llm-comparison-tool/`, `/slopcaster/`, `/simple-routing/`, `/shared/relay-client.js`). Only `main` is deployed to GitHub Pages.
 
 One-time repository setup: **Settings → Pages → Source = "GitHub Actions"**.
 
@@ -144,50 +135,41 @@ One-time repository setup: **Settings → Pages → Source = "GitHub Actions"**.
 
 > The Node.js/Express backend in `src/` is an **optional local/dev component**. It is **not** part of the deployed GitHub Pages site — the live visual editor executes FLARE in the browser. Use the backend if you want a REST API for integrations or local experimentation.
 
-### Quick start
+Requires Node 22.9 or later and a relay key.
 
 ```bash
 git clone <your-repository-url>
 cd FLARE
-npm install
-
-# Optional: environment variables (works without an API key)
-cp .env.example .env
-
-npm start   # server on http://localhost:8080
+npm install              # also installs packages/core
+cp .env.example .env     # then set RELAY_API_KEY=rk_...
+npm start                # builds core, serves on http://127.0.0.1:8080
 ```
 
 ```bash
 # Test with curl
 curl -X POST http://localhost:8080/process-flare \
   -H "Content-Type: application/json" \
-  -d '{"command": "{ flare model:mistral temp:0.7 `Write a haiku about AI` }"}'
+  -d '{"command": "{ flare model:auto temp:0.7 `Write a haiku about AI` }"}'
 ```
 
 ### Configuration
 
-```bash
-# .env — basic
-POLLINATIONS_API_KEY=your_api_key_here     # Primary provider
-PORT=8080                                  # Server port
+| Variable | Meaning | Default |
+|----------|---------|---------|
+| `RELAY_API_KEY` | Relay key (required; the server exits without it) | none |
+| `RELAY_BASE_URL` | Relay address | `https://llm.endemicmedia.com` |
+| `PORT` / `HOST` | Listen address | `8080` / `127.0.0.1` |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated browser origins | `http://localhost:5173` |
 
-# .env — multi-provider fallback (optional)
-AI_PROVIDER=pollinations                   # Primary provider
-AI_PROVIDER_FALLBACK=true                  # Enable automatic fallback
-AI_PROVIDER_PRIORITY=pollinations,openrouter,gemini  # Fallback order
-OPENROUTER_API_KEY=your_key                # Fallback #1 (optional)
-GOOGLE_GEMINI_API_KEY=your_key             # Fallback #2 (optional)
-DEFAULT_MODEL=openai
-```
-
-The fallback system rotates providers automatically on failures, rate limits (429), and quota errors (403), with exponential backoff retries.
+Rate limits and gateway errors are retried with backoff; the relay itself handles fallback between providers.
 
 ### REST API endpoints
 
 ```bash
 POST /process-flare    # Process a single FLARE command: {"command": "{ flare ... }"}
 POST /process-text     # Process a document with embedded FLARE commands: {"text": "..."}
-POST /generate-image   # Image generation
+POST /parse-flare      # Parse a command without running it
+POST /generate-image   # Image generation (relay media job; can take minutes)
 GET  /health           # Health check / diagnostics
 ```
 
@@ -199,55 +181,36 @@ Example client (any language works the same way):
 const response = await fetch('http://localhost:8080/process-flare', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ command: "{ flare model:mistral vote `Best web framework?` }" })
+    body: JSON.stringify({ command: "{ flare model:auto vote `Best web framework?` }" })
 });
 const result = await response.json();
 ```
 
 ### Tests
 
+All tests use a mock relay; none sends a real request.
+
 ```bash
-npm test                    # All tests
-npm run test:unit           # Unit tests with coverage (c8)
+npm test                    # Unit tests with coverage (c8)
 npm run test:parser         # Parser tests only
-npm run test:services       # Service tests only
-npm run test:integration    # Integration tests
-npm run test:e2e            # End-to-end tests
+npm run test:e2e            # In-process API tests
+npm --prefix packages/core test
 ```
 
 ### Architecture
 
-The backend uses an **Atomic File Structure** — each file contains exactly one function:
-
-```
-src/
-├── server.js              # Entry point
-├── server/                # Express app, middleware, routes
-├── parser/                # FLARE command parsing (parseFlareCommand, extractFlareCommands, ...)
-├── services/              # Query execution, post-processing
-│   └── providers/         # Multi-provider fallback (Pollinations, OpenRouter, Gemini)
-└── test/                  # unit / integration / e2e suites
-```
-
-**Core processing pipeline:** extract commands → parse → query models in parallel → apply post-processing → replace commands with results.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The backend in `src/` keeps one function per file.
 
 ### Troubleshooting
 
-- **API connection errors** — check connectivity, your API key, and server logs
+- **401 `missing_api_key`** — no key was sent and the origin is not registered: add a relay key
+- **401 `invalid_api_key`** — the key is wrong or revoked
+- **429** — rate limit; wait for the time in `Retry-After`
 - **Invalid FLARE syntax** — verify `{ flare ... }` structure, model names, and temp range (0.0-2.0)
-- **Server won't start** — check port 8080 isn't in use (`lsof -i :8080`) and dependencies are installed
-- Check `src/test/` for usage examples and `GET /health` for system status
+- **Server won't start** — check `RELAY_API_KEY` is set and port 8080 is free
 
 ---
 
-## 🌸 Powered by Pollinations.ai
+## Model access
 
-FLARE is built with [Pollinations.ai](https://pollinations.ai) - providing seamless access to multiple AI models through a unified API.
-
-[![Built with Pollinations](https://img.shields.io/badge/Built%20with-Pollinations-8a2be2?style=for-the-badge&logo=data:image/svg+xml,%3Csvg%20xmlns%3D%22http://www.w3.org/2000/svg%22%20viewBox%3D%220%200%20124%20124%22%3E%3Ccircle%20cx%3D%2262%22%20cy%3D%2262%22%20r%3D%2262%22%20fill%3D%22%23ffffff%22/%3E%3C/svg%3E&logoColor=white&labelColor=6a0dad)](https://pollinations.ai)
-
-<p align="center">
-  <a href="https://pollinations.ai">
-    <img src="https://raw.githubusercontent.com/pollinations/pollinations/main/assets/logo-text.svg" alt="Pollinations.ai" height="60">
-  </a>
-</p>
+Models are served by the [Endemic Media relay](https://llm.endemicmedia.com) through its public API.

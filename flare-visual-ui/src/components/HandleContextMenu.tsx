@@ -107,6 +107,7 @@ export function HandleContextMenu({
     return (
         <div
             ref={menuRef}
+            role="menu"
             className="handle-context-menu"
             style={{
                 position: 'fixed',
@@ -131,7 +132,10 @@ export function HandleContextMenu({
                                 {typeLabels[nodeType] || nodeType}
                             </div>
                             {targets.map((target, idx) => (
-                                <div
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    autoFocus={idx === 0 && nodeType === Object.keys(groupedTargets)[0]}
                                     key={`${target.nodeId}-${target.targetHandle}-${idx}`}
                                     className="context-menu-item"
                                     onClick={() => handleItemClick(target)}
@@ -142,7 +146,7 @@ export function HandleContextMenu({
                                             {target.targetHandle}
                                         </span>
                                     )}
-                                </div>
+                                </button>
                             ))}
                         </div>
                     ))}

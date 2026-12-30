@@ -5,9 +5,11 @@
  */
 import { setupStaticRoutes } from './setupStaticRoutes.js';
 import { setupApiRoutes } from './setupApiRoutes.js';
+import { setupInfoRoute } from './setupInfoRoute.js';
 
-export function setupRoutes(app, config) {
+export function setupRoutes(app, config, context) {
   setupStaticRoutes(app, config);
-  setupApiRoutes(app);
+  setupInfoRoute(app);
+  setupApiRoutes(app, context, config);
 }
 // END: setupRoutes function

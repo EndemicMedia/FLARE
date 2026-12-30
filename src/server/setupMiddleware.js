@@ -8,7 +8,7 @@ import { setupCors } from './setupCors.js';
 import { setupStaticFiles } from './setupStaticFiles.js';
 
 export function setupMiddleware(app, config) {
-  setupJsonParser(app);
+  setupJsonParser(app, config.bodyLimit);
   setupCors(app);
   setupStaticFiles(app, config.paths.static);
 }

@@ -3,10 +3,10 @@
  * Setup CORS middleware for Express app.
  *
  * Origins are restricted via the CORS_ALLOWED_ORIGINS env var
- * (comma-separated list). Defaults to '*' when unset (dev convenience).
+ * (comma-separated list). Defaults to the Vite dev server (http://localhost:5173) when unset.
  */
 export function setupCors(app) {
-  const configured = (process.env.CORS_ALLOWED_ORIGINS || '*')
+  const configured = (process.env.CORS_ALLOWED_ORIGINS || 'http://localhost:5173')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);

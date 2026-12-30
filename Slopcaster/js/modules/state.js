@@ -13,8 +13,8 @@ window.slopcaster.state = {
     isConversationActive: false, // LLM generation loop active
     currentBot: 1, // Which bot speaks next
     waitingForUserInterruption: false,
-    pollutionsModelsPopulated: false,
-    currentApiProvider: 'pollinations', // 'puter' or 'pollinations'
+    relayModelsPopulated: false,
+    currentApiProvider: 'relay', // 'puter' or 'relay'
     
     // Playback State
     isPlaying: false, // Audio playback active
@@ -34,6 +34,6 @@ window.slopcaster.state = {
         this.currentAudio = null;
         this.audioGenerationQueue = [];
         this.isProcessingQueue = false;
-        // Keep API provider and pollinations state as they are
+        // Keep API provider and relay model state as they are
     }
 };

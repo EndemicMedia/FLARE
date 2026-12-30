@@ -1,39 +1,30 @@
 /**
  * Image Generation Node
  * 
- * Visual node for generating images using Pollinations API
+ * Visual node for generating images as a relay media job
  */
 
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Handle, Position } from 'reactflow';
 import type { NodeProps } from 'reactflow';
 import { FiImage, FiChevronDown, FiChevronRight, FiX } from 'react-icons/fi';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
 import { useHandleContextMenu } from '../../contexts/HandleContextMenuContext';
 import type { ImageGenerationNodeData } from '../../types/nodes';
+import { fetchImageModels } from '../../services/modelService';
+import { resolveImageModel, clampDimension, clampSeed } from '../../engine/imageGeneration';
+import { cancelNode } from '../../utils/runController';
 import '../../styles/nodes.css';
-
-// Re-export for backwards compatibility (now defined in types/nodes.ts)
-export type { ImageGenerationNodeData } from '../../types/nodes';
 
 // Prevent drag from blocking interactions
 const stopPropagation = (e: React.MouseEvent) => e.stopPropagation();
-
-// Available image models
-const IMAGE_MODELS = [
-    { id: 'flux', name: 'Flux', description: 'High quality, fast' },
-    { id: 'flux-realism', name: 'Flux Realism', description: 'Photorealistic images' },
-    { id: 'flux-anime', name: 'Flux Anime', description: 'Anime style' },
-    { id: 'flux-3d', name: 'Flux 3D', description: '3D rendered style' },
-    { id: 'turbo', name: 'Turbo', description: 'Very fast generation' },
-];
 
 // Preset sizes
 const SIZE_PRESETS = [
     { label: 'Square (1024x1024)', width: 1024, height: 1024 },
     { label: 'Landscape (1280x720)', width: 1280, height: 720 },
     { label: 'Portrait (720x1280)', width: 720, height: 1280 },
-    { label: 'Wide (1920x1080)', width: 1920, height: 1080 },
+    { label: 'Wide (1920x1088)', width: 1920, height: 1088 },
 ];
 
 export const ImageGenerationNode = memo(function ImageGenerationNode({
@@ -48,9 +39,17 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
 
     const width = data.width ?? 1024;
     const height = data.height ?? 1024;
-    const model = data.model ?? 'flux';
-    const enhance = data.enhance ?? true;
-    const nologo = data.nologo ?? true;
+    const model = resolveImageModel(data.model);
+    const hasInput = useFlareWorkflowStore((state) => state.edges.some((e) => e.target === id));
+    const [models, setModels] = useState<string[]>(['auto']);
+
+    useEffect(() => {
+        let active = true;
+        fetchImageModels().then((ids) => active && setModels(ids));
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const handleSizePreset = (preset: typeof SIZE_PRESETS[0]) => {
         updateNode(id, { width: preset.width, height: preset.height });
@@ -80,13 +79,14 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
 
             <div className="node-content">
                 {/* Prompt Input (if no connection) */}
-                {!data.prompt && (
+                {!hasInput && (
                     <div className="node-section">
                         <label className="node-label">Prompt</label>
                         <textarea
                             placeholder="Describe the image to generate..."
                             className="node-textarea"
                             rows={3}
+                            value={data.prompt ?? ''}
                             onMouseDown={stopPropagation}
                             onChange={(e) => updateNode(id, { prompt: e.target.value })}
                         />
@@ -102,9 +102,9 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                         onMouseDown={stopPropagation}
                         className="node-select"
                     >
-                        {IMAGE_MODELS.map((m) => (
-                            <option key={m.id} value={m.id}>
-                                {m.name}
+                        {(models.includes(model) ? models : [...models, model]).map((m) => (
+                            <option key={m} value={m}>
+                                {m}
                             </option>
                         ))}
                     </select>
@@ -147,11 +147,12 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                                     <label className="param-label">Width</label>
                                     <input
                                         type="number"
-                                        min="256"
+                                        min="64"
                                         max="2048"
-                                        step="64"
+                                        step="16"
                                         value={width}
-                                        onChange={(e) => updateNode(id, { width: parseInt(e.target.value) || 1024 })}
+                                        onChange={(e) => updateNode(id, { width: parseInt(e.target.value) || undefined })}
+                                        onBlur={() => updateNode(id, { width: clampDimension(data.width) })}
                                         onMouseDown={stopPropagation}
                                         className="param-input"
                                     />
@@ -160,11 +161,12 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                                     <label className="param-label">Height</label>
                                     <input
                                         type="number"
-                                        min="256"
+                                        min="64"
                                         max="2048"
-                                        step="64"
+                                        step="16"
                                         value={height}
-                                        onChange={(e) => updateNode(id, { height: parseInt(e.target.value) || 1024 })}
+                                        onChange={(e) => updateNode(id, { height: parseInt(e.target.value) || undefined })}
+                                        onBlur={() => updateNode(id, { height: clampDimension(data.height) })}
                                         onMouseDown={stopPropagation}
                                         className="param-input"
                                     />
@@ -178,38 +180,13 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                                     type="number"
                                     min="0"
                                     value={data.seed ?? ''}
-                                    placeholder="Random"
-                                    onChange={(e) => updateNode(id, { seed: e.target.value ? parseInt(e.target.value) : null })}
+                                    placeholder="0 (default)"
+                                    onChange={(e) => updateNode(id, { seed: e.target.value ? clampSeed(parseInt(e.target.value)) : null })}
                                     onMouseDown={stopPropagation}
                                     className="param-input"
                                 />
                             </div>
 
-                            {/* Enhance Toggle */}
-                            <div className="param-row checkbox-row">
-                                <label className="checkbox-label">
-                                    <input
-                                        type="checkbox"
-                                        checked={enhance}
-                                        onChange={(e) => updateNode(id, { enhance: e.target.checked })}
-                                        onMouseDown={stopPropagation}
-                                    />
-                                    <span>✨ Enhance prompt with AI</span>
-                                </label>
-                            </div>
-
-                            {/* No Logo Toggle */}
-                            <div className="param-row checkbox-row">
-                                <label className="checkbox-label">
-                                    <input
-                                        type="checkbox"
-                                        checked={nologo}
-                                        onChange={(e) => updateNode(id, { nologo: e.target.checked })}
-                                        onMouseDown={stopPropagation}
-                                    />
-                                    <span>🚫 Remove watermark</span>
-                                </label>
-                            </div>
                         </div>
                     )}
                 </div>
@@ -229,7 +206,10 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                 {/* Status Indicator */}
                 {data.status === 'running' && (
                     <div className="node-status running">
-                        ⏳ Generating image...
+                        ⏳ Generating image (this can take minutes)...
+                        <button type="button" onClick={() => cancelNode(id)} onMouseDown={stopPropagation}>
+                            Cancel
+                        </button>
                     </div>
                 )}
             </div>

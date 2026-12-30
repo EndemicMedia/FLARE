@@ -26,7 +26,7 @@ window.slopcaster.conversationDisplay = {
      * @param {boolean} isThinking - Whether this is a "thinking" placeholder
      * @returns {HTMLElement} The created message element
      */
-    appendMessage(sender, message, model = null, isThinking = false) {
+    appendMessage(sender, message, model = null, isThinking = false, isError = false) {
         const state = window.slopcaster.state;
         const settings = window.slopcaster.settings;
         const ui = window.slopcaster.ui;
@@ -73,16 +73,9 @@ window.slopcaster.conversationDisplay = {
                     <span class="ml-2">Thinking...</span>
                 </div>`;
         } else if (settings.enableMarkdown && settings.enableMarkdown.checked && sender !== 'User') {
-            try {
-                // Ensure message is a string before parsing
-                processedMessage = marked.parse(String(message || ''));
-            } catch (e) {
-                console.error("Error parsing markdown:", e);
-                processedMessage = String(message || '').replace(/\n/g, '<br>');
-            }
+            processedMessage = ui.renderMarkdown(message);
         } else {
-            // Ensure message is a string
-            processedMessage = String(message || '').replace(/\n/g, '<br>');
+            processedMessage = ui.escapeHtml(message).replace(/\n/g, '<br>');
         }
         
         let avatarHtml = '';
@@ -102,7 +95,7 @@ window.slopcaster.conversationDisplay = {
         // Audio Status Indicator (only for bots, not for thinking message)
         let audioStatusHtml = '';
         const statusElementId = `audio-status-${messageIndex}`;
-        if (sender !== 'User' && !isThinking) {
+        if (sender !== 'User' && !isThinking && !isError) {
             audioStatusHtml = `<span id="${statusElementId}" class="audio-status inline-block ml-2"><i class="fa-solid fa-circle-question text-gray-400 dark:text-gray-500" title="Audio not generated"></i></span>`;
         }
         
@@ -111,7 +104,7 @@ window.slopcaster.conversationDisplay = {
                 ${avatarHtml}
                 <div class="flex-grow">
                     <div class="font-medium ${textColor} flex items-center">
-                        ${sender} ${model ? `(${model})` : ''} ${timestampHtml} ${audioStatusHtml}
+                        ${ui.escapeHtml(sender)} ${model ? `(${ui.escapeHtml(model)})` : ''} ${timestampHtml} ${audioStatusHtml}
                     </div>
                     <div class="p-3 rounded-lg ${senderClass} ${borderColor} mt-1 overflow-x-auto message-content-wrapper">
                         <div class="prose prose-sm sm:prose dark:prose-invert max-w-none">${processedMessage}</div>
@@ -155,6 +148,7 @@ window.slopcaster.conversationDisplay = {
                 sender,
                 message: String(message || ''), // Ensure message is string
                 model,
+                isError, // Error notices are not spoken or sent back to a model
                 timestamp,
                 audioUrl: null,
                 isLoading: false, // For audio generation
@@ -195,20 +189,10 @@ window.slopcaster.conversationDisplay = {
         const contentWrapper = messageDiv.querySelector('.message-content-wrapper .prose');
         if (!contentWrapper) return;
         
-        let processedContent = '';
-        // Ensure content is a string
-        const contentString = String(newContent || '');
-        
-        if (settings.enableMarkdown && settings.enableMarkdown.checked && sender !== 'User') {
-            try {
-                processedContent = marked.parse(contentString);
-            } catch (e) {
-                console.warn("Markdown parsing error during stream:", e);
-                processedContent = contentString.replace(/\n/g, '<br>');
-            }
-        } else {
-            processedContent = contentString.replace(/\n/g, '<br>');
-        }
+        const ui = window.slopcaster.ui;
+        const processedContent = settings.enableMarkdown && settings.enableMarkdown.checked && sender !== 'User'
+            ? ui.renderMarkdown(newContent)
+            : ui.escapeHtml(newContent).replace(/\n/g, '<br>');
         
         contentWrapper.innerHTML = processedContent;
         
@@ -240,7 +224,7 @@ window.slopcaster.conversationDisplay = {
         } else if (entry.audioUrl) {
             iconHTML = `<i class="fa-solid fa-check-circle text-green-500 dark:text-green-400" title="Audio ready"></i>`;
         } else if (entry.error) { // Add error state
-            iconHTML = `<i class="fa-solid fa-circle-exclamation text-red-500 dark:text-red-400" title="Audio generation failed: ${entry.error}"></i>`;
+            iconHTML = `<i class="fa-solid fa-circle-exclamation text-red-500 dark:text-red-400" title="Audio generation failed: ${window.slopcaster.ui.escapeHtml(entry.error)}"></i>`;
         } else {
             iconHTML = `<i class="fa-solid fa-circle-question text-gray-400 dark:text-gray-500" title="Audio not generated"></i>`;
         }

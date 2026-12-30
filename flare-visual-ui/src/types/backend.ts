@@ -55,14 +55,3 @@ export interface ProcessFlareError {
  * Union type for all possible API responses
  */
 export type ApiResponse = ProcessFlareResponse | ProcessFlareError;
-
-/**
- * Parsed FLARE command structure
- * Used for converting FLARE syntax to graph representation
- */
-export interface ParsedFlareCommand {
-  prompt: string;
-  model: string[];
-  temperature?: number;
-  postProcessing: string[];
-}

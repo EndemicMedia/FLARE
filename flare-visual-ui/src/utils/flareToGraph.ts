@@ -1,12 +1,9 @@
 /**
- * FLARE-to-Graph Parser
- * Converts FLARE command syntax into visual workflow graph
- * Uses backend parser API to parse FLARE commands correctly
+ * FLARE-to-graph: builds nodes from command text using the core parser.
  */
-
-import type { FlareNode } from '../types/nodes';
+import { findFlareCommands, parseFlareCommand, validateParsedCommand, type ParsedFlareCommand } from '@flare/core';
+import type { FlareNode, PostProcessingNodeData } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
-import type { ParsedFlareCommand } from '../types/backend';
 import { getLayoutedElements } from './autoLayout';
 
 export interface ParseResult {
@@ -16,230 +13,90 @@ export interface ParseResult {
   error?: string;
 }
 
-/**
- * Parses a FLARE command and converts it to a workflow graph
- * Uses the backend API for parsing to ensure consistency
- */
-export async function parseFlareToGraph(
-  flareCommand: string,
-  backendUrl = 'http://localhost:8080'
-): Promise<ParseResult> {
+/** Parse one or more FLARE commands, one sub-graph each. */
+export function parseFlareToGraph(text: string, idPrefix = 'syn'): ParseResult {
   try {
-    // Call backend parser (note: this endpoint needs to be added to backend)
-    const parsed = await parseFlareCommand(flareCommand, backendUrl);
+    const matches = findFlareCommands(text);
+    let rest = text;
+    for (const match of [...matches].reverse()) rest = rest.slice(0, match.start) + rest.slice(match.end);
+    // Anything that is not a command is an error; the parser says why.
+    if (matches.length === 0 || rest.trim()) parseFlareCommand(matches.length === 0 ? text.trim() : rest.trim());
 
-    if (!parsed) {
-      return {
-        success: false,
-        nodes: [],
-        edges: [],
-        error: 'Failed to parse FLARE command'
-      };
-    }
+    const nodes: FlareNode[] = [];
+    const edges: FlareEdge[] = [];
+    matches.forEach((match, index) => {
+      const parsed = parseFlareCommand(match.text);
+      validateParsedCommand(parsed);
+      addCommand(parsed, `${idPrefix}-${index}`, nodes, edges);
+    });
 
-    // Convert parsed command to graph
-    const { nodes, edges } = buildGraphFromParsed(parsed);
-
-    // Apply layout algorithm using Dagre
-    const { nodes: layoutedNodes, edges: layoutedEdges } = getLayoutedElements(nodes, edges);
-
-    return {
-      success: true,
-      nodes: layoutedNodes,
-      edges: layoutedEdges
-    };
+    const laidOut = getLayoutedElements(nodes, edges);
+    return { success: true, ...laidOut };
   } catch (error) {
-    return {
-      success: false,
-      nodes: [],
-      edges: [],
-      error: error instanceof Error ? error.message : 'Unknown error'
-    };
+    return { success: false, nodes: [], edges: [], error: error instanceof Error ? error.message : String(error) };
   }
 }
 
-/**
- * Calls backend parser API to parse FLARE command
- * Note: This endpoint needs to be added to the backend server
- */
-async function parseFlareCommand(
-  command: string,
-  _backendUrl: string
-): Promise<ParsedFlareCommand | null> {
-  try {
-    // For now, use client-side basic parsing
-    // TODO: Add POST /parse-flare endpoint to backend
-    return parseFlareLocally(command);
-  } catch (error) {
-    console.error('Error parsing FLARE command:', error);
-    return null;
-  }
-}
+function addCommand(parsed: ParsedFlareCommand, prefix: string, nodes: FlareNode[], edges: FlareEdge[]): void {
+  const connect = (source: string, target: string, targetHandle: string) =>
+    edges.push({ id: `${source}--${target}`, source, sourceHandle: 'output', target, targetHandle });
+  const position = { x: 0, y: 0 };
 
-/**
- * Local FLARE parser (basic implementation)
- * Should be replaced with backend API call for production
- */
-function parseFlareLocally(command: string): ParsedFlareCommand | null {
-  // Basic regex pattern matching FLARE syntax
-  const pattern = /\{\s*flare\s+([^`]+)\s*`([^`]+)`\s*\}/;
-  const match = command.match(pattern);
+  const inputId = `${prefix}-input`;
+  nodes.push({ id: inputId, type: 'textInput', position, data: { text: parsed.command, placeholder: 'Enter your prompt...' } });
 
-  if (!match) {
-    return null;
-  }
-
-  const params = match[1].trim();
-  const prompt = match[2];
-
-  const parsed: ParsedFlareCommand = {
-    prompt,
-    model: [],
-    temperature: 1.0,
-    postProcessing: []
-  };
-
-  // Parse parameters
-  const paramParts = params.split(/\s+/);
-
-  paramParts.forEach(part => {
-    if (part.startsWith('model:')) {
-      const models = part.substring(6).split(',');
-      parsed.model = models;
-    } else if (part.startsWith('temp:')) {
-      parsed.temperature = parseFloat(part.substring(5));
-    } else if (['sum', 'vote', 'comb', 'diff', 'exp', 'filter'].includes(part)) {
-      parsed.postProcessing.push(part);
-    }
+  let last = [...new Set(parsed.model)].map((model, i) => {
+    const id = `${prefix}-model-${i}`;
+    nodes.push({ id, type: 'modelQuery', position, data: { model, models: [model], temperature: parsed.temp } });
+    connect(inputId, id, 'input');
+    return id;
   });
 
-  return parsed;
-}
-
-/**
- * Builds workflow graph from parsed FLARE command
- */
-function buildGraphFromParsed(parsed: ParsedFlareCommand): {
-  nodes: FlareNode[];
-  edges: FlareEdge[];
-} {
-  const nodes: FlareNode[] = [];
-  const edges: FlareEdge[] = [];
-
-  let nodeIdCounter = 1;
-  const createNodeId = () => `node-${nodeIdCounter++}`;
-
-  // 1. Create text input node
-  const textInputId = createNodeId();
-  nodes.push({
-    id: textInputId,
-    type: 'textInput',
-    position: { x: 0, y: 0 },
-    data: {
-      text: parsed.prompt,
-      placeholder: 'Enter your prompt here...'
-    }
-  });
-
-  const promptSourceId = textInputId;
-
-  // 2. Create model query nodes (one per model)
-  const modelNodeIds: string[] = [];
-  const models = parsed.model || ['mistral']; // Default to mistral if none
-
-  models.forEach((modelId) => {
-    const mId = createNodeId();
+  parsed.postProcessing.forEach((operation, i) => {
+    const id = `${prefix}-post-${i}`;
+    const model = parsed[`${operation}_model`] as string | undefined;
     nodes.push({
-      id: mId,
-      type: 'modelQuery',
-      position: { x: 0, y: 0 },
+      id,
+      type: 'postProcessing',
+      position,
       data: {
-        model: modelId,
-        models: [modelId],
-        temperature: parsed.temperature || 0.7
-      }
+        operation: operation as PostProcessingNodeData['operation'],
+        inputCount: i === 0 ? Math.max(2, last.length) : 1,
+        ...(model ? { model } : {}),
+      },
     });
-
-    edges.push({
-      id: `edge-${promptSourceId}-${mId}`,
-      source: promptSourceId,
-      target: mId,
-      targetHandle: 'input'
-    });
-
-    modelNodeIds.push(mId);
+    last.forEach((source, j) => connect(source, id, `input-${j}`));
+    last = [id];
   });
 
-  let lastNodeIds = modelNodeIds;
-
-  // 3. Create post-processing nodes
-  if (parsed.postProcessing && parsed.postProcessing.length > 0) {
-    parsed.postProcessing.forEach((operation: string, idx: number) => {
-      const ppNodeId = createNodeId();
-      nodes.push({
-        id: ppNodeId,
-        type: 'postProcessing',
-        position: { x: 0, y: 0 },
-        data: {
-          operation: operation as 'sum' | 'vote' | 'comb' | 'diff' | 'exp' | 'filter',
-          inputCount: idx === 0 ? Math.max(2, modelNodeIds.length) : 1
-        }
-      });
-
-      if (idx === 0) {
-        // Connect all models to the first post-processing node
-        modelNodeIds.forEach((mId, mIdx) => {
-          edges.push({
-            id: `edge-${mId}-${ppNodeId}-${mIdx}`,
-            source: mId,
-            target: ppNodeId,
-            targetHandle: `input-${mIdx}`
-          });
-        });
-      } else {
-        // Connect previous post-processing node to this one
-        const prevId = lastNodeIds[0];
-        edges.push({
-          id: `edge-${prevId}-${ppNodeId}`,
-          source: prevId,
-          target: ppNodeId,
-          targetHandle: 'input-0'
-        });
-      }
-
-      lastNodeIds = [ppNodeId];
-    });
-  }
-
-  // 4. Create output node
-  const outputNodeId = createNodeId();
-  nodes.push({
-    id: outputNodeId,
-    type: 'output',
-    position: { x: 0, y: 0 },
-    data: {
-      displayMode: 'text',
-      content: null
-    }
-  });
-
-  // Connect the last step(s) to the output
-  lastNodeIds.forEach((sourceId, idx) => {
-    edges.push({
-      id: `edge-${sourceId}-${outputNodeId}-${idx}`,
-      source: sourceId,
-      target: outputNodeId,
-      targetHandle: 'input'
-    });
-  });
-
-  return { nodes, edges };
+  const outputId = `${prefix}-output`;
+  nodes.push({ id: outputId, type: 'output', position, data: { displayMode: 'text', content: null } });
+  last.forEach((source) => connect(source, outputId, 'input'));
 }
 
 /**
- * Validates FLARE command syntax
+ * Replace the text workflows of a graph with parsed ones, keeping image
+ * generation nodes together with their own inputs and outputs.
  */
-export function validateFlareCommand(command: string): boolean {
-  const pattern = /\{\s*flare\s+([^`]+)\s*`([^`]+)`\s*\}/;
-  return pattern.test(command);
+export function mergeParsedGraph(
+  current: { nodes: FlareNode[]; edges: FlareEdge[] },
+  parsed: { nodes: FlareNode[]; edges: FlareEdge[] }
+): { nodes: FlareNode[]; edges: FlareEdge[] } {
+  const images = new Set(current.nodes.filter((n) => n.type === 'imageGeneration').map((n) => n.id));
+  const keep = new Set(images);
+  for (const node of current.nodes) {
+    const out = current.edges.filter((e) => e.source === node.id);
+    if (node.type === 'textInput' && out.length > 0 && out.every((e) => images.has(e.target))) keep.add(node.id);
+    if (node.type === 'output' && current.edges.some((e) => e.target === node.id && images.has(e.source))) keep.add(node.id);
+  }
+  const bottom = Math.max(0, ...parsed.nodes.map((n) => n.position.y)) + 300;
+  return {
+    nodes: [
+      ...parsed.nodes,
+      ...current.nodes.filter((n) => keep.has(n.id)).map((n) => ({ ...n, position: { ...n.position, y: Math.max(n.position.y, bottom) } })),
+    ],
+    edges: [...parsed.edges, ...current.edges.filter((e) => keep.has(e.source) && keep.has(e.target))],
+  };
 }
+
+export { validateFlareCommand } from './graphToFlare';

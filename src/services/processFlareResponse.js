@@ -6,72 +6,39 @@
 import {
   extractAndParseFlareCommands,
   replaceFlareCommandsInText,
+  executeFlareCommand,
   createContext,
-  queryMultipleModels,
-  applyPostProcessing,
 } from '../../packages/core/dist/index.js';
 
-const context = createContext();
-
-export async function processFlareResponse(responseText) {
+export async function processFlareResponse(responseText, context = createContext()) {
   console.log('🔍 Processing text with embedded FLARE commands...');
-  
+
   if (!responseText || typeof responseText !== 'string') {
     throw new Error('Invalid response text provided');
   }
 
-  try {
-    const flareCommands = extractAndParseFlareCommands(responseText);
-    
-    if (flareCommands.length === 0) {
-      console.log('ℹ️ No FLARE commands found in text');
-      return responseText;
-    }
+  const flareCommands = extractAndParseFlareCommands(responseText);
 
-    console.log(`📋 Found ${flareCommands.length} FLARE command(s) in text`);
-
-    const commandResults = [];
-    for (let i = 0; i < flareCommands.length; i++) {
-      try {
-        console.log(`🔄 Processing embedded command ${i + 1}/${flareCommands.length}`);
-        
-        const modelResults = await queryMultipleModels(
-          flareCommands[i].model,
-          flareCommands[i].command,
-          flareCommands[i].temp,
-          context
-        );
-
-        let result;
-        if (flareCommands[i].postProcessing.length > 0) {
-          result = await applyPostProcessing(
-            modelResults,
-            flareCommands[i].postProcessing,
-            flareCommands[i],
-            context
-          );
-        } else {
-          const successful = modelResults.find(r => r.success);
-          result = successful ? successful.response : '[No successful model response]';
-        }
-
-        commandResults.push(result);
-        console.log(`✅ Embedded command ${i + 1} completed`);
-
-      } catch (error) {
-        console.error(`❌ Embedded command ${i + 1} failed:`, error.message);
-        commandResults.push(`[Error processing FLARE command: ${error.message}]`);
-      }
-    }
-
-    const processedText = replaceFlareCommandsInText(responseText, commandResults);
-    
-    console.log('✅ Text processing completed');
-    return processedText;
-
-  } catch (error) {
-    console.error('❌ Text processing failed:', error.message);
-    throw error;
+  if (flareCommands.length === 0) {
+    console.log('ℹ️ No FLARE commands found in text');
+    return responseText;
   }
+
+  console.log(`📋 Found ${flareCommands.length} FLARE command(s) in text`);
+
+  // Indexed by position among all commands: unparsable ones stay in the text.
+  const commandResults = [];
+  for (const { _originalText, _index } of flareCommands) {
+    try {
+      const { result } = await executeFlareCommand(_originalText, context);
+      commandResults[_index] = result;
+      console.log(`✅ Embedded command ${_index + 1} completed`);
+    } catch (error) {
+      console.error(`❌ Embedded command ${_index + 1} failed:`, error.message);
+      commandResults[_index] = `[Error processing FLARE command: ${error.message}]`;
+    }
+  }
+
+  return replaceFlareCommandsInText(responseText, commandResults);
 }
 // END: processFlareResponse function

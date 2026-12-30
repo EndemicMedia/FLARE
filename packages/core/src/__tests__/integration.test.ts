@@ -3,18 +3,24 @@ import { executeFlareCommand } from '../core/executeFlareCommand.js';
 import { createContext } from '../config/context.js';
 import type { FlareContext } from '../config/context.js';
 import type { HttpResponse } from '../transport/types.js';
+import { createProviderConfig } from '../relay/provider.js';
+
+const noGet = async (): Promise<HttpResponse> => {
+  throw new Error('unexpected GET');
+};
 
 function mockContext(responses: string[]): FlareContext {
   let callIndex = 0;
   return {
     httpClient: {
+      get: noGet,
       async post(): Promise<HttpResponse> {
         const content = responses[callIndex] ?? responses[responses.length - 1];
         callIndex++;
         return { status: 200, data: { choices: [{ message: { content } }] } };
       },
     },
-    keyResolver: () => 'test-key',
+    provider: createProviderConfig({ apiKey: 'rk_test' }),
   };
 }
 
@@ -59,16 +65,24 @@ describe('executeFlareCommand (integration)', () => {
   it('throws on all models failing', async () => {
     const ctx: FlareContext = {
       httpClient: {
+        get: noGet,
         async post(): Promise<HttpResponse> {
           return { status: 400, data: { error: { message: 'nope' } } };
         },
       },
-      keyResolver: () => 'key',
+      provider: createProviderConfig(),
     };
 
     await expect(
       executeFlareCommand('{ flare model:bad `Test` }', ctx)
-    ).rejects.toThrow(/All models failed/);
+    ).rejects.toMatchObject({ name: 'FlareApiError', status: 400, message: expect.stringContaining('All models failed') });
+  });
+
+  it('returns every answer when there is no reducing operation', async () => {
+    const ctx = mockContext(['Alpha', 'Beta']);
+    const { result } = await executeFlareCommand('{ flare model:a,b `Test` }', ctx);
+    expect(result).toContain('Alpha');
+    expect(result).toContain('Beta');
   });
 
   it('throws on invalid syntax', async () => {
@@ -83,7 +97,7 @@ describe('executeFlareCommand (integration)', () => {
       status: 200,
       data: { choices: [{ message: { content: 'ok' } }] },
     });
-    const ctx: FlareContext = { httpClient: { post: postFn }, keyResolver: () => 'k' };
+    const ctx: FlareContext = { httpClient: { post: postFn, get: noGet }, provider: createProviderConfig() };
 
     await executeFlareCommand('{ flare model:mistral temp:0.3 `Test` }', ctx);
     const body = postFn.mock.calls[0][1];
@@ -92,25 +106,33 @@ describe('executeFlareCommand (integration)', () => {
 });
 
 describe('createContext', () => {
-  it('creates a context with default key', () => {
-    const ctx = createContext();
-    expect(ctx.keyResolver()).toBe('sk_EnngsXCASw0kBiuso2zekJuhIxS1l0sB');
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is keyless by default and targets the relay', () => {
+    vi.stubEnv('RELAY_API_KEY', '');
+    vi.stubEnv('RELAY_BASE_URL', '');
+    const { provider } = createContext();
+    expect(provider.authHeaders()).toEqual({});
+    expect(provider.baseUrl).toBe('https://llm.endemicmedia.com');
+    expect(provider.defaultModel).toBe('auto');
   });
 
-  it('uses provided API key', () => {
-    const ctx = createContext({ apiKey: 'my-key' });
-    expect(ctx.keyResolver()).toBe('my-key');
+  it('uses a provided API key over the environment', () => {
+    vi.stubEnv('RELAY_API_KEY', 'rk_env');
+    const { provider } = createContext({ apiKey: 'rk_mine' });
+    expect(provider.authHeaders()).toEqual({ Authorization: 'Bearer rk_mine' });
   });
 
-  it('uses env variable when available', () => {
-    const original = process.env.POLLINATIONS_API_KEY;
-    process.env.POLLINATIONS_API_KEY = 'env-key';
-    try {
-      const ctx = createContext();
-      expect(ctx.keyResolver()).toBe('env-key');
-    } finally {
-      if (original) process.env.POLLINATIONS_API_KEY = original;
-      else delete process.env.POLLINATIONS_API_KEY;
-    }
+  it('reads RELAY_API_KEY and RELAY_BASE_URL', () => {
+    vi.stubEnv('RELAY_API_KEY', 'rk_env');
+    vi.stubEnv('RELAY_BASE_URL', 'http://localhost:9999/');
+    const { provider } = createContext();
+    expect(provider.authHeaders()).toEqual({ Authorization: 'Bearer rk_env' });
+    expect(provider.baseUrl).toBe('http://localhost:9999');
+  });
+
+  it('stays keyless when a key resolver finds nothing', () => {
+    vi.stubEnv('RELAY_API_KEY', 'rk_env');
+    expect(createContext({ apiKey: () => null }).provider.authHeaders()).toEqual({});
   });
 });

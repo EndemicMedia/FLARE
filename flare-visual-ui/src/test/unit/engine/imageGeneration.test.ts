@@ -1,64 +1,84 @@
-/**
- * Unit tests for engine/imageGeneration (pure URL builder, no network).
- */
-import { describe, it, expect } from 'vitest';
-import { buildImageUrl } from '../../../engine/imageGeneration';
-import { apiConfig } from '@flare/core';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { generateImage, clampDimension } from '../../../engine/imageGeneration';
+import { clearApiKey } from '../../../engine/apiKey';
+import { mockHttp, failure, type Call } from './mockHttp';
 
-describe('buildImageUrl', () => {
-  it('builds a URL on the Pollinations image endpoint with the encoded prompt', () => {
-    const url = buildImageUrl({ prompt: 'a cat sitting on a mat' });
+const BASE = 'https://llm.endemicmedia.com';
 
-    expect(url.startsWith(`${apiConfig.pollinations.baseUrl}/image/`)).toBe(true);
-    expect(url).toContain(encodeURIComponent('a cat sitting on a mat'));
+function relay(status: 'succeeded' | 'failed' = 'succeeded') {
+  return mockHttp((call: Call) => {
+    if (call.url === `${BASE}/v1/image`) return { status: 202, data: { id: 'mj_1', poll_url: '/v1/media/jobs/mj_1' } };
+    if (call.url === `${BASE}/v1/media/jobs/mj_1`) {
+      return {
+        status: 200,
+        data:
+          status === 'succeeded'
+            ? { id: 'mj_1', status, artifacts: [{ id: 'art_1' }] }
+            : { id: 'mj_1', status, error: { code: 'INTERRUPTED', message: 'server restarted' } },
+      };
+    }
+    if (call.url === `${BASE}/v1/media/artifacts/art_1`) return { status: 200, data: new Blob(['png']) };
+    return failure(404, 'not_found');
+  });
+}
+
+describe('generateImage', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    clearApiKey();
+    URL.createObjectURL = vi.fn(() => 'blob:image');
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('starts a job, polls it and downloads the artifact without a key', async () => {
+    const { client, calls } = relay();
+    const url = generateImage({ prompt: ' a cat ', model: 'flux', width: 1000, height: 5000, seed: 4 }, { httpClient: client });
+    await vi.runAllTimersAsync();
+
+    await expect(url).resolves.toBe('blob:image');
+    expect(calls.map((c) => c.url)).toEqual([
+      `${BASE}/v1/image`,
+      `${BASE}/v1/media/jobs/mj_1`,
+      `${BASE}/v1/media/artifacts/art_1`,
+    ]);
+    expect(calls[0].body).toEqual({ prompt: 'a cat', model: 'auto', width: 1008, height: 2048, seed: 4 });
+    expect(calls.every((c) => !('Authorization' in c.headers))).toBe(true);
   });
 
-  it('applies sensible defaults (model, size, nologo, enhance)', () => {
-    const url = new URL(buildImageUrl({ prompt: 'hello' }));
-
-    expect(url.searchParams.get('model')).toBe('flux');
-    expect(url.searchParams.get('width')).toBe('1024');
-    expect(url.searchParams.get('height')).toBe('1024');
-    expect(url.searchParams.get('nologo')).toBe('true');
-    expect(url.searchParams.get('enhance')).toBe('false');
-    expect(url.searchParams.has('seed')).toBe(false);
+  it('sends a negative seed as 0', async () => {
+    const { client, calls } = relay();
+    const url = generateImage({ prompt: 'x', seed: -3 }, { httpClient: client });
+    await vi.runAllTimersAsync();
+    await url;
+    expect(calls[0].body).toMatchObject({ seed: 0 });
   });
 
-  it('honors explicit options including seed', () => {
-    const url = new URL(
-      buildImageUrl({
-        prompt: 'a robot',
-        model: 'turbo',
-        width: 512,
-        height: 256,
-        seed: 42,
-        nologo: false,
-        enhance: true
-      })
-    );
-
-    expect(url.searchParams.get('model')).toBe('turbo');
-    expect(url.searchParams.get('width')).toBe('512');
-    expect(url.searchParams.get('height')).toBe('256');
-    expect(url.searchParams.get('seed')).toBe('42');
-    expect(url.searchParams.get('nologo')).toBe('false');
-    expect(url.searchParams.get('enhance')).toBe('true');
+  it('reports the job error', async () => {
+    const { client } = relay('failed');
+    const assertion = expect(generateImage({ prompt: 'x' }, { httpClient: client })).rejects.toThrow('server restarted');
+    await vi.runAllTimersAsync();
+    await assertion;
   });
 
-  it('URL-encodes special characters in the prompt', () => {
-    const prompt = 'cats & dogs: 100% friends?';
-    const url = buildImageUrl({ prompt });
-
-    expect(url).toContain(encodeURIComponent(prompt));
-    // Raw unsafe characters must not appear in the path
-    const path = url.split('?')[0];
-    expect(path).not.toContain('&');
-    expect(path).not.toContain('?');
-    expect(path).not.toContain(' ');
+  it('cancels the job on the relay when aborted', async () => {
+    const { client, calls } = relay();
+    const controller = new AbortController();
+    const assertion = expect(
+      generateImage({ prompt: 'x' }, { httpClient: client, signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    await assertion;
+    expect(calls.map((c) => c.url)).toContain(`${BASE}/v1/media/jobs/mj_1/cancel`);
   });
 
-  it('throws on an empty or whitespace-only prompt', () => {
-    expect(() => buildImageUrl({ prompt: '' })).toThrow(/prompt/i);
-    expect(() => buildImageUrl({ prompt: '   ' })).toThrow(/prompt/i);
+  it('rejects an empty prompt without a request', async () => {
+    const { client, calls } = relay();
+    await expect(generateImage({ prompt: '   ' }, { httpClient: client })).rejects.toThrow(/prompt/i);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('clamps sizes to multiples of 16', () => {
+    expect([clampDimension(1), clampDimension(1080), clampDimension(undefined)]).toEqual([64, 1088, 1024]);
   });
 });

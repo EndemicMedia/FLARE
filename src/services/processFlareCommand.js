@@ -4,9 +4,7 @@
  */
 import { executeFlareCommand, createContext } from '../../packages/core/dist/index.js';
 
-const context = createContext();
-
-export async function processFlareCommand(commandString) {
+export async function processFlareCommand(commandString, context = createContext()) {
   console.log('🚀 Processing FLARE command:', commandString);
   
   try {

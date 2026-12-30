@@ -5,15 +5,21 @@
   "main": "src/server.js",
   "type": "module",
   "scripts": {
-    "start": "node src/server.js",
-    "serve": "node src/server.js",
-    "dev": "node src/server.js",
-    "test": "mocha src/test/**/*.js",
-    "test:e2e": "mocha --timeout 15000 src/test/e2e/**/*.js",
-    "test:unit": "c8 mocha src/test/unit/**/*.js",
-    "test:parser": "mocha src/test/unit/parser/**/*.js",
-    "test:services": "mocha src/test/unit/services/**/*.js",
-    "test:integration": "mocha --timeout 20000 src/test/integration/**/*.js"
+    "postinstall": "npm --prefix packages/core ci",
+    "build:core": "npm --prefix packages/core run build",
+    "prestart": "npm run build:core",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "preserve": "npm run build:core",
+    "serve": "node --env-file-if-exists=.env src/server.js",
+    "predev": "npm run build:core",
+    "dev": "node --env-file-if-exists=.env src/server.js",
+    "test": "npm run test:unit",
+    "pretest:unit": "npm run build:core",
+    "test:unit": "c8 mocha 'src/test/unit/**/*.test.js'",
+    "pretest:parser": "npm run build:core",
+    "test:parser": "mocha 'src/test/unit/parser/**/*.test.js'",
+    "pretest:e2e": "npm run build:core",
+    "test:e2e": "mocha --timeout 15000 'src/test/e2e/**/*.test.js'"
   },
   "dependencies": {
     "axios": "^1.4.0",
@@ -26,5 +32,8 @@
     "esm": "^3.2.25",
     "mocha": "^11.7.1",
     "sinon": "^21.0.0"
+  },
+  "engines": {
+    "node": ">=22.9"
   }
 }

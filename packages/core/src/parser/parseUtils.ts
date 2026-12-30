@@ -4,20 +4,59 @@
 import type { ParsedFlareCommand } from '../types/index.js';
 import { patterns } from './patterns.js';
 import { parseFlareCommand } from './parseFlare.js';
+import { closingBrace } from './braces.js';
+
+export interface FlareCommandMatch {
+  /** Offset of the command in the text. */
+  start: number;
+  /** Offset just past it. */
+  end: number;
+  text: string;
+}
+
+/**
+ * Locate every FLARE command in a text. A command that contains another one is
+ * reported as a whole (and then fails to parse), so the inner one never runs.
+ */
+export function findFlareCommands(text: string): FlareCommandMatch[] {
+  if (!text || typeof text !== 'string') return [];
+  const found: FlareCommandMatch[] = [];
+  const openings = new RegExp(patterns.flareStart.source, 'g');
+  const wellFormed = new RegExp(patterns.flareGlobal.source, 'y');
+
+  let opening: RegExpExecArray | null;
+  while ((opening = openings.exec(text))) {
+    const start = opening.index;
+    wellFormed.lastIndex = start;
+    let end = wellFormed.test(text) ? wellFormed.lastIndex : -1;
+
+    if (end === -1) {
+      const close = closingBrace(text, start);
+      if (close === -1) continue;
+      const inner = text.slice(start + 1, close);
+      // Only a nested attempt is consumed; other malformed text stays text.
+      if (!patterns.flareStart.test(inner) || !inner.includes('`')) continue;
+      end = close + 1;
+    }
+
+    found.push({ start, end, text: text.slice(start, end) });
+    openings.lastIndex = end;
+  }
+  return found;
+}
 
 /**
  * Extract all FLARE command strings from text.
  * Returns raw command strings (not yet parsed).
  */
 export function extractFlareCommands(text: string): string[] {
-  if (!text || typeof text !== 'string') return [];
-  const matches = [...text.matchAll(patterns.flareGlobal)];
-  return matches.map(match => match[0]);
+  return findFlareCommands(text).map((match) => match.text);
 }
 
 /**
  * Extract and parse all FLARE commands from text.
- * Continues on errors — failed commands are skipped.
+ * Commands that fail to parse are skipped; `_index` is the position among all
+ * commands in the text, which is what replaceFlareCommandsInText expects.
  */
 export function extractAndParseFlareCommands(text: string): ParsedFlareCommand[] {
   const commandStrings = extractFlareCommands(text);
@@ -40,44 +79,35 @@ export function extractAndParseFlareCommands(text: string): ParsedFlareCommand[]
 
 /** Count FLARE commands in text. */
 export function countFlareCommands(text: string): number {
-  if (!text || typeof text !== 'string') return 0;
-  const matches = text.match(patterns.flareGlobal);
-  return matches ? matches.length : 0;
+  return findFlareCommands(text).length;
 }
 
 /** Check if text contains any FLARE commands. */
 export function hasFlareCommands(text: string): boolean {
-  if (!text || typeof text !== 'string') return false;
-  return patterns.flareGlobal.test(text);
+  return findFlareCommands(text).length > 0;
 }
 
 /**
- * Replace FLARE commands in text with their results.
- * Replacements happen in reverse order to preserve string indices.
+ * Replace FLARE commands in text with their results. `commandResults[i]` belongs
+ * to the i-th command; an undefined (or missing) entry leaves it in place, null
+ * removes it.
  */
-export function replaceFlareCommandsInText(originalText: string, commandResults: string[]): string {
+export function replaceFlareCommandsInText(
+  originalText: string,
+  commandResults: Array<string | number | null | undefined>
+): string {
   if (!originalText || typeof originalText !== 'string') return originalText;
   if (!Array.isArray(commandResults) || commandResults.length === 0) return originalText;
 
+  const matches = findFlareCommands(originalText);
   let processedText = originalText;
-  const commandStrings = extractFlareCommands(originalText);
 
-  for (let i = commandStrings.length - 1; i >= 0; i--) {
-    if (commandResults[i] !== undefined) {
-      const result = typeof commandResults[i] === 'string'
-        ? commandResults[i]
-        : String(commandResults[i] || '');
-
-      const commandText = commandStrings[i];
-      const escapedCommand = commandText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(escapedCommand, 'g');
-
-      let replacementCount = 0;
-      processedText = processedText.replace(regex, (match) => {
-        replacementCount++;
-        return replacementCount === 1 ? result : match;
-      });
-    }
+  // From the end, so earlier offsets stay valid.
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const result = commandResults[i];
+    if (result === undefined) continue;
+    processedText =
+      processedText.slice(0, matches[i].start) + String(result ?? '') + processedText.slice(matches[i].end);
   }
 
   return processedText;

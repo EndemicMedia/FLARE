@@ -36,9 +36,6 @@ export const ModelQueryNode = memo(function ModelQueryNode({ data, id, selected 
   };
 
   const temperature = data.temperature ?? 1.0;
-  const maxTokens = data.maxTokens ?? 2048;
-  const seed = data.seed ?? null;
-  const topP = data.topP ?? 1.0;
 
   return (
     <div className={`flare-node model-query-node ${data.status || 'idle'} ${selected ? 'selected' : ''}`}>
@@ -105,50 +102,6 @@ export const ModelQueryNode = memo(function ModelQueryNode({ data, id, selected 
                 />
               </div>
 
-              {/* Max Tokens */}
-              <div className="param-row">
-                <label className="param-label">📏 Max Tokens</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="128000"
-                  value={maxTokens}
-                  onChange={(e) => updateNode(id, { maxTokens: parseInt(e.target.value) || 2048 })}
-                  onMouseDown={stopPropagation}
-                  className="param-input"
-                />
-              </div>
-
-              {/* Seed */}
-              <div className="param-row">
-                <label className="param-label">🎲 Seed (optional)</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={seed ?? ''}
-                  placeholder="Random"
-                  onChange={(e) => updateNode(id, { seed: e.target.value ? parseInt(e.target.value) : null })}
-                  onMouseDown={stopPropagation}
-                  className="param-input"
-                />
-              </div>
-
-              {/* Top-P */}
-              <div className="param-row">
-                <label className="param-label">
-                  🎯 Top-P: {topP.toFixed(2)}
-                </label>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={topP}
-                  onChange={(e) => updateNode(id, { topP: parseFloat(e.target.value) })}
-                  onMouseDown={stopPropagation}
-                  className="temperature-slider"
-                />
-              </div>
             </div>
           )}
         </div>

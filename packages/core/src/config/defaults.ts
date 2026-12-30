@@ -3,24 +3,21 @@
  */
 
 export const apiConfig = {
-  pollinations: {
-    baseUrl: 'https://gen.pollinations.ai',
+  relay: {
+    baseUrl: 'https://llm.endemicmedia.com',
     chatEndpoint: '/v1/chat/completions',
-    imageEndpoint: '/image',
-    defaultModel: 'openai',
-    timeout: 60000,
+    defaultModel: 'auto',
+    timeout: 120000,
   },
   retry: {
-    maxAttempts: 3,
-    baseDelay: 2000,
-    maxDelay: 10000,
-    backoffFactor: 2,
+    attempts: 3,
+    baseDelayMs: 1000,
+    maxDelayMs: 30000,
   },
 } as const;
 
 export const modelDefaults = {
   temperature: 0.7,
-  maxTokens: 2048,
 } as const;
 
 export const postProcessingConfig = {

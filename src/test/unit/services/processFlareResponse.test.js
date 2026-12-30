@@ -1,0 +1,26 @@
+import { expect } from 'chai';
+import { processFlareResponse } from '../../../services/processFlareResponse.js';
+import { createMockContext } from '../../helpers/createMockContext.js';
+
+describe('processFlareResponse', () => {
+  it('puts each result on its own command and keeps an unparsable one', async () => {
+    const { context } = createMockContext((body) => `[${body.messages.at(-1).content}]`);
+    const bad = '{ flare temp:0.5 `no model` }';
+    const text = `A: { flare model:auto \`one\` } B: ${bad} C: { flare model:auto \`two\` }`;
+
+    const result = await processFlareResponse(text, context);
+
+    expect(result).to.equal(`A: [one] B: ${bad} C: [two]`);
+  });
+
+  it('reports a failed command in place', async () => {
+    const { context } = createMockContext(() => ({
+      status: 403,
+      data: { error: { code: 'origin_not_allowed', message: 'not allowed' } }
+    }));
+
+    const result = await processFlareResponse('{ flare model:auto `x` }', context);
+
+    expect(result).to.include('[Error processing FLARE command:').and.include('not allowed');
+  });
+});

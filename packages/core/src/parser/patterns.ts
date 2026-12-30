@@ -1,15 +1,21 @@
 /**
  * FLARE parser constants and configuration.
  * Shared regex patterns, default values, and validation rules.
+ *
+ * Inside the backticks of a prompt, `\`` is a literal backtick, `\\` a literal
+ * backslash and `\{` a literal brace. Any other backslash is kept as written.
  */
 
 /** FLARE command syntax patterns */
 export const patterns = {
-  /** Main FLARE command: { flare model:name temp:0.8 sum `prompt` } */
-  flareCommand: /\{\s*flare\s+([^`]+?)\s*`([^`]+)`\s*\}/,
+  /** Exactly one command: { flare model:name temp:0.8 sum `prompt` } */
+  flareCommand: /^\s*\{\s*flare\s+([^`{}]+?)\s*`((?:\\[\s\S]|[^\\`])+)`\s*\}\s*$/,
 
-  /** Global pattern for extracting all FLARE commands from text */
-  flareGlobal: /\{\s*flare\s+([^`]+?)\s*`[^`]+`\s*\}/g,
+  /** Every well-formed command in a text */
+  flareGlobal: /\{\s*flare\s+[^`{}]+?\s*`(?:\\[\s\S]|[^\\`])+`\s*\}/g,
+
+  /** The opening of a command */
+  flareStart: /\{\s*flare\s/,
 
   /** Parameter splitting (whitespace) */
   parameterSplit: /\s+/,

@@ -121,7 +121,7 @@ window.slopcaster.settings = {
             
             oldHistory.forEach((entry, index) => {
                 // Re-append using the new settings
-                conversationDisplay.appendMessage(entry.sender, entry.message, entry.model);
+                conversationDisplay.appendMessage(entry.sender, entry.message, entry.model, false, entry.isError);
                 // Restore audio state
                 const newEntry = state.conversationHistory[index]; // Get the newly created entry
                 if (newEntry) {
@@ -146,7 +146,7 @@ window.slopcaster.settings = {
      */
     assignRandomVoices() {
         const ui = window.slopcaster.ui;
-        const availableVoices = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'];
+        const availableVoices = ['af_heart', 'af_bella', 'af_nova', 'am_michael', 'am_adam', 'bf_emma', 'bm_george'];
         const shuffledVoices = ui.shuffleArray([...availableVoices]);
         
         document.getElementById('userVoiceSelect').value = shuffledVoices[0];

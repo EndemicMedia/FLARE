@@ -35,6 +35,9 @@ const HIDDEN_PARAM_KEYS = new Set([
   'placeholder',
   'subGraph',
   'compiled',
+  'content',
+  'result',
+  'imageUrl',
 ]);
 
 /** Format a single param value for compact display. */
@@ -57,6 +60,7 @@ export function ExecutionMonitor() {
   const executionState = useFlareWorkflowStore((s) => s.executionState);
   const executionProgress = useFlareWorkflowStore((s) => s.executionProgress);
   const nodes = useFlareWorkflowStore((s) => s.nodes);
+  const resetExecution = useFlareWorkflowStore((s) => s.resetExecution);
 
   if (executionState === 'idle' && Object.keys(executionProgress).length === 0) {
     return null;
@@ -88,6 +92,16 @@ export function ExecutionMonitor() {
         )}
         {executionState === 'error' && (
           <span className="text-red-400 text-xs">● Error</span>
+        )}
+        {executionState !== 'running' && (
+          <button
+            type="button"
+            aria-label="Close execution panel"
+            onClick={resetExecution}
+            className="ml-auto !p-0 !bg-transparent text-gray-300 text-xs"
+          >
+            ✕
+          </button>
         )}
       </div>
 

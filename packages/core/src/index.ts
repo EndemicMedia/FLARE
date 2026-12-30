@@ -1,7 +1,8 @@
 // Types
 export type { ParsedFlareCommand, PostProcessingCommand } from './types/index.js';
 export type { HttpClient, HttpResponse, RequestOptions } from './transport/types.js';
-export type { FlareContext } from './config/context.js';
+export type { FlareContext, ContextOptions } from './config/context.js';
+export type { FlareCommandMatch } from './parser/index.js';
 export type { FlareExecutionResult } from './core/executeFlareCommand.js';
 export type { ModelQueryResult, ModelQueryOptions } from './models/index.js';
 
@@ -14,6 +15,9 @@ export {
   countFlareCommands,
   hasFlareCommands,
   replaceFlareCommandsInText,
+  findFlareCommands,
+  escapeFlarePrompt,
+  unescapeFlarePrompt,
   patterns,
   defaults,
   postProcessingCommands,
@@ -22,6 +26,9 @@ export {
 
 // Transport
 export { FetchHttpClient } from './transport/index.js';
+
+// Relay client (also built as dist/relay-client.js for plain pages)
+export * from './relay/index.js';
 
 // Config
 export { apiConfig, modelDefaults, postProcessingConfig, errorMessages } from './config/defaults.js';
