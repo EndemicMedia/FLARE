@@ -53,6 +53,21 @@ describe('generateImage', () => {
     expect(calls[0].body).toMatchObject({ seed: 0 });
   });
 
+  it('sends only the settings the chosen model takes', async () => {
+    const { client, calls } = mockHttp((call: Call) => {
+      if (call.url === `${BASE}/v1/media/models`)
+        return { status: 200, data: { data: [{ id: 'steps-only', modality: 'image', params: { prompt: {}, steps: {} } }] } };
+      if (call.url === `${BASE}/v1/image`) return { status: 202, data: { id: 'mj_1' } };
+      if (call.url === `${BASE}/v1/media/jobs/mj_1`)
+        return { status: 200, data: { id: 'mj_1', status: 'succeeded', artifacts: [{ id: 'art_1' }] } };
+      return { status: 200, data: new Blob(['jpg']) };
+    });
+    const url = generateImage({ prompt: 'x', model: 'steps-only', width: 512, height: 512, seed: 2 }, { httpClient: client });
+    await vi.runAllTimersAsync();
+    await url;
+    expect(calls.find((c) => c.url === `${BASE}/v1/image`)?.body).toEqual({ prompt: 'x', model: 'steps-only' });
+  });
+
   it('reports the job error', async () => {
     const { client } = relay('failed');
     const assertion = expect(generateImage({ prompt: 'x' }, { httpClient: client })).rejects.toThrow('server restarted');

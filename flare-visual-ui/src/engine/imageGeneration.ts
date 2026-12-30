@@ -41,17 +41,20 @@ export async function generateImage(
 
   const client = createUiRelayClient(run.httpClient);
   const { signal } = run;
-  const handle = await client.startJob(
-    'image',
-    {
-      prompt,
-      model: resolveImageModel(options.model),
-      width: clampDimension(options.width),
-      height: clampDimension(options.height),
-      ...(options.seed != null ? { seed: clampSeed(options.seed) } : {}),
-    },
-    { signal }
-  );
+  const model = resolveImageModel(options.model);
+  const settings: Record<string, number> = {
+    width: clampDimension(options.width),
+    height: clampDimension(options.height),
+    ...(options.seed != null ? { seed: clampSeed(options.seed) } : {}),
+  };
+  // The relay rejects a setting the model does not take. `auto` takes them all.
+  if (model !== 'auto') {
+    const params = (await client.listMediaModels()).find((m) => m.id === model)?.params;
+    if (params) {
+      for (const name of Object.keys(settings)) if (!(name in params)) delete settings[name];
+    }
+  }
+  const handle = await client.startJob('image', { prompt, model, ...settings }, { signal });
   const job = await client.waitForJob(handle, { signal });
   const artifact = job.artifacts?.[0];
   if (!artifact) throw new Error('The image job finished without a result');
