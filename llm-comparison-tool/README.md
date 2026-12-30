@@ -34,4 +34,3 @@ Then open `/llm-comparison-tool/`. Keyless requests are only accepted from regis
 ## Other pages
 
 - `tts-player.html` reads a sample conversation aloud using relay audio jobs (Kokoro). A line can take from half a minute to several minutes.
-- `dashboard.thml` is an old, unmaintained file that still targets the previous provider and is not a working page.

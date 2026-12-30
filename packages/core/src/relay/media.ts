@@ -131,6 +131,8 @@ export async function waitForJob(
         });
       }
       if (Date.now() >= deadline) {
+        // Nobody will collect the result, so stop it from using the GPU.
+        cancelJob(httpClient, provider, handle.id).catch(() => {});
         throw new FlareApiError({
           code: 'job_timeout',
           message: `The job did not finish within ${Math.round(timeoutMs / 1000)} seconds`,

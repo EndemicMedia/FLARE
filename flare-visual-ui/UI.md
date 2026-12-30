@@ -1,7 +1,7 @@
 # FLARE Visual Editor — UI Guide
 
 The visual editor is a node-based workflow builder (ReactFlow) that compiles to FLARE
-syntax and executes entirely in the browser against Pollinations.ai.
+syntax and executes entirely in the browser through the relay (`https://llm.endemicmedia.com`).
 
 ---
 

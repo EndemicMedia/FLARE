@@ -99,7 +99,6 @@ jobs:
           cp packages/core/dist/relay-client.js _site/shared/
           cp landing/index.html _site/
           cp -r llm-comparison-tool _site/llm-comparison-tool
-          rm _site/llm-comparison-tool/dashboard.thml  # unused draft that still calls the previous provider
           cp -r Slopcaster _site/slopcaster
           cp -r simple-routing _site/simple-routing
           touch _site/.nojekyll

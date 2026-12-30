@@ -268,10 +268,11 @@ describe('media jobs', () => {
     await expect(relay.waitForJob(handle, fast)).rejects.toMatchObject({ code: 'BUDGET_CAP', message: 'used up' });
   });
 
-  it('times out', async () => {
-    stubFetch(json({ id: 'mj_1', status: 'queued' }));
+  it('times out and cancels the job on the relay', async () => {
+    const calls = stubFetch(json({ id: 'mj_1', status: 'queued' }), json({ id: 'mj_1', status: 'cancelled' }));
     const handle = { id: 'mj_1', pollUrl: '/v1/media/jobs/mj_1', status: 'queued' };
     await expect(client().waitForJob(handle, { ...fast, timeoutMs: 0 })).rejects.toMatchObject({ code: 'job_timeout' });
+    await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'POST', url: `${BASE}/v1/media/jobs/mj_1/cancel` }));
   });
 
   it('cancels the job on the relay when aborted', async () => {
