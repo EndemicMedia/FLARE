@@ -4,7 +4,7 @@
  */
 import { httpStatus } from './globals.js';
 
-export function sendError(res, error) {
+export function sendError(res, error, details = {}) {
   const relayFailure = error.name === 'FlareApiError';
   let status = httpStatus.INTERNAL_ERROR;
   if (relayFailure) {
@@ -16,7 +16,8 @@ export function sendError(res, error) {
   res.status(status).json({
     success: false,
     error: error.message || 'Internal server error.',
-    ...(relayFailure && { code: error.code })
+    ...(relayFailure && { code: error.code }),
+    ...details
   });
 }
 // END: sendError function

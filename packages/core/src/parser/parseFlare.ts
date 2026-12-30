@@ -10,6 +10,9 @@ import { closingBrace } from './braces.js';
 
 const SYNTAX_ERROR = 'Invalid FLARE command syntax. Expected: { flare model:name temp:0.8 vote `prompt` }';
 const NESTED_ERROR = 'Nested FLARE commands are not supported';
+const NO_MODEL_ERROR = 'At least one model must be specified in FLARE command';
+/** Plain decimal notation: no hex, exponent or Infinity. */
+const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
 
 export function parseFlareCommand(commandString: string): ParsedFlareCommand {
   if (!commandString || typeof commandString !== 'string') {
@@ -21,6 +24,9 @@ export function parseFlareCommand(commandString: string): ParsedFlareCommand {
     // A second command opening means someone tried to nest (or pass two).
     const openings = commandString.split(patterns.flareStart).length - 1;
     if (openings > 1 && isNested(commandString)) throw new Error(NESTED_ERROR);
+    if (/^\s*\{\s*flare\s+`(?:\\[\s\S]|[^\\`])+`\s*\}\s*$/.test(commandString)) {
+      throw new Error(NO_MODEL_ERROR);
+    }
     throw new Error(SYNTAX_ERROR);
   }
 
@@ -83,7 +89,7 @@ export function parseFlareCommand(commandString: string): ParsedFlareCommand {
         if (hasTemp) throw new Error('Duplicate temperature parameter');
         hasTemp = true;
         const tempValue = Number(value);
-        if (!Number.isFinite(tempValue)) {
+        if (!DECIMAL.test(value) || !Number.isFinite(tempValue)) {
           throw new Error(`Invalid temperature value: ${value} (must be a number)`);
         }
         if (tempValue < validation.temperature.min || tempValue > validation.temperature.max) {
@@ -93,16 +99,21 @@ export function parseFlareCommand(commandString: string): ParsedFlareCommand {
         break;
       }
       default: {
-        addOperation(key as PostProcessingCommand);
-        if (value !== 'true') {
-          parsed[`${key}_model` as `${string}_model`] = value;
+        if (value === 'true' || value === 'false') {
+          throw new Error(`Invalid model for ${key}: ${value} (write ${key} on its own, or ${key}:model)`);
         }
+        addOperation(key as PostProcessingCommand);
+        const modelKey = `${key}_model` as `${string}_model`;
+        if (parsed[modelKey] !== undefined && parsed[modelKey] !== value) {
+          throw new Error(`Conflicting models for ${key}: ${parsed[modelKey]} and ${value}`);
+        }
+        parsed[modelKey] = value;
       }
     }
   }
 
   if (parsed.model.length === 0) {
-    throw new Error('At least one model must be specified in FLARE command');
+    throw new Error(NO_MODEL_ERROR);
   }
 
   return parsed;

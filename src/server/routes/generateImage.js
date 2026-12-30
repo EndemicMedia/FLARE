@@ -5,6 +5,8 @@
  */
 import { generateRelayImage } from '../../services/generateRelayImage.js';
 import { sendError } from '../sendError.js';
+import { requestSignal } from '../requestSignal.js';
+import { apiConfig, createRelayClient } from '../../../packages/core/dist/index.js';
 import { httpStatus } from '../globals.js';
 
 export function generateImage(context, config) {
@@ -22,23 +24,33 @@ export function generateImage(context, config) {
     if (!Number.isInteger(count) || count < 1 || count > config.maxImageCount) {
       return reject(`Count must be between 1 and ${config.maxImageCount}`);
     }
+    if (model !== undefined && (typeof model !== 'string' || model.trim() === '')) {
+      return reject('Model must be a non-empty string');
+    }
     if (seed !== undefined && !Number.isInteger(seed)) {
       return reject('Seed must be a whole number');
     }
 
     // Stop the jobs when the caller goes away.
-    const controller = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) controller.abort();
-    });
-    const waitOptions = { ...config.imageWait, signal: controller.signal };
+    const signal = requestSignal(res, context.signal);
+    const waitOptions = { ...config.imageWait, signal };
 
     try {
+      // One model list for the whole request; `auto` needs none.
+      const wanted = model ?? apiConfig.relay.imageModel;
+      const client = createRelayClient({ provider: context.provider, httpClient: context.httpClient });
+      const listed = wanted === 'auto' ? [] : await client.listMediaModels({ signal });
+      const modality = listed.find((entry) => entry.id === wanted)?.modality;
+      if (modality && modality !== 'image' && modality !== 'unknown') {
+        return reject(`Model ${wanted} is not an image model (${modality})`);
+      }
+
       const settled = await Promise.allSettled(
         Array.from({ length: count }, (_, i) => generateRelayImage(
           { prompt, model, width, height, seed: seed === undefined ? undefined : seed + i },
           context,
-          waitOptions
+          waitOptions,
+          listed
         ))
       );
       const images = settled.filter((r) => r.status === 'fulfilled').map((r) => r.value);

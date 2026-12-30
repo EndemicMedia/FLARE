@@ -85,7 +85,7 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
                         <label className="node-label">Prompt</label>
                         <textarea
                             placeholder="Describe the image to generate..."
-                            className="node-textarea"
+                            className="node-textarea nodrag nowheel"
                             rows={3}
                             value={data.prompt ?? ''}
                             onMouseDown={stopPropagation}
@@ -223,7 +223,7 @@ export const ImageGenerationNode = memo(function ImageGenerationNode({
             </div>
 
             {data.error && (
-                <div className="node-error">{data.error}</div>
+                <div className="node-error selectable nodrag nowheel">{data.error}</div>
             )}
 
             <Handle

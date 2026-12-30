@@ -31,12 +31,19 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
     const handleKeyDown = useCallback((event: KeyboardEvent) => {
         // Don't trigger shortcuts when typing in input fields
         const target = event.target as HTMLElement;
-        if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') {
-            return;
-        }
-
         const isMeta = event.metaKey || event.ctrlKey;
         const lowerKey = event.key.toLowerCase();
+
+        if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') {
+            // While typing only run and save apply, plus undo and redo in node
+            // fields, which live in the graph. Other fields keep the browser's own.
+            // The model search box sits in a node but is not part of the graph.
+            const undoKey =
+                (lowerKey === 'z' || lowerKey === 'y') &&
+                target.closest('.flare-node') !== null &&
+                target.closest('.model-dropdown-menu') === null;
+            if (!isMeta || !(lowerKey === 'e' || lowerKey === 's' || undoKey)) return;
+        }
 
         // Delete selected node or edge: Delete or Backspace
         if (lowerKey === 'delete' || lowerKey === 'backspace') {

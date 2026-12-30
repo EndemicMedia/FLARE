@@ -4,11 +4,16 @@
 import type { FlareContext } from '../config/context.js';
 import { FlareApiError } from '../relay/errors.js';
 import { abortReason } from '../relay/request.js';
-import { executeModelQuery } from './executeQuery.js';
+import type { Usage } from '../relay/chat.js';
+import { queryModel } from './executeQuery.js';
 
 export interface ModelQueryResult {
   model: string;
   response?: string;
+  /** The model that answered, which differs from `model` for `auto` and the like. */
+  answeredBy?: string;
+  /** As the relay reported it. */
+  usage?: Usage;
   error?: string;
   /** Set when the failure was a FlareApiError. */
   errorCode?: string;
@@ -25,13 +30,14 @@ export async function queryMultipleModels(
   context: FlareContext
 ): Promise<ModelQueryResult[]> {
   const results = await Promise.allSettled(
-    models.map((model) => executeModelQuery({ modelName: model, temp: temperature, prompt }, context))
+    models.map((model) => queryModel({ modelName: model, temp: temperature, prompt }, context))
   );
   if (context.signal?.aborted) throw abortReason(context.signal);
 
   return results.map((result, i): ModelQueryResult => {
     if (result.status === 'fulfilled') {
-      return { model: models[i], response: result.value, success: true };
+      const { content, model: answeredBy, usage } = result.value;
+      return { model: models[i], response: content, answeredBy, ...(usage ? { usage } : {}), success: true };
     }
     const reason: unknown = result.reason;
     return {

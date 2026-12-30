@@ -35,7 +35,7 @@ export const TextInputNode = memo(function TextInputNode({ data, id, selected }:
 
       <div className="node-content">
         <textarea
-          className="text-input-field"
+          className="text-input-field nodrag nowheel"
           value={data.text || ''}
           onChange={handleTextChange}
           onMouseDown={stopPropagation}
@@ -45,7 +45,7 @@ export const TextInputNode = memo(function TextInputNode({ data, id, selected }:
       </div>
 
       {data.error && (
-        <div className="node-error">{data.error}</div>
+        <div className="node-error selectable nodrag nowheel">{data.error}</div>
       )}
 
       <Handle

@@ -6,6 +6,7 @@ import { FiCpu, FiChevronDown, FiChevronRight, FiX } from 'react-icons/fi';
 import { SingleModelSelector } from './SingleModelSelector';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
 import { useHandleContextMenu } from '../../contexts/HandleContextMenuContext';
+import { temperatureFromParameter } from '../../utils/graphToFlare';
 import { logger } from '../../utils/logger';
 import '../../styles/nodes.css';
 
@@ -35,7 +36,9 @@ export const ModelQueryNode = memo(function ModelQueryNode({ data, id, selected 
     updateNode(id, { model, models: [model] });
   };
 
-  const temperature = data.temperature ?? 1.0;
+  // Set when a Temperature node decides for the command this node is in.
+  const imposed = useFlareWorkflowStore((state) => temperatureFromParameter(state.nodes, state.edges, id));
+  const temperature = imposed ?? data.temperature ?? 1.0;
 
   return (
     <div className={`flare-node model-query-node ${data.status || 'idle'} ${selected ? 'selected' : ''}`}>
@@ -87,18 +90,25 @@ export const ModelQueryNode = memo(function ModelQueryNode({ data, id, selected 
               {/* Temperature */}
               <div className="param-row">
                 <label className="param-label">
-                  🌡️ Temperature: {temperature.toFixed(1)}
-                  <span className="param-hint">{getTemperatureLabel(temperature)}</span>
+                  🌡️ Temperature: {temperature}
+                  <span className="param-hint">
+                    {imposed !== undefined
+                      ? 'Set by the Temperature node'
+                      : data.temperature === undefined
+                        ? 'Not set'
+                        : getTemperatureLabel(temperature)}
+                  </span>
                 </label>
                 <input
                   type="range"
                   min="0"
                   max="2"
-                  step="0.1"
+                  step="0.01"
                   value={temperature}
                   onChange={(e) => updateNode(id, { temperature: parseFloat(e.target.value) })}
                   onMouseDown={stopPropagation}
-                  className="temperature-slider"
+                  className="temperature-slider nodrag"
+                  disabled={imposed !== undefined}
                 />
               </div>
 
@@ -110,13 +120,13 @@ export const ModelQueryNode = memo(function ModelQueryNode({ data, id, selected 
         {data.result && (
           <div className="model-result">
             <div className="result-label">Response:</div>
-            <div className="result-text">{data.result}</div>
+            <div className="result-text selectable nodrag nowheel">{data.result}</div>
           </div>
         )}
       </div>
 
       {data.error && (
-        <div className="node-error">{data.error}</div>
+        <div className="node-error selectable nodrag nowheel">{data.error}</div>
       )}
 
       <Handle

@@ -19,7 +19,7 @@ const HISTORY_LIMIT = 50;
 /** Edits of the same field closer together than this are one undo step. */
 const COALESCE_MS = 1000;
 /** Node data written by a run or by display toggles: not part of undo. */
-const NOT_UNDOABLE = new Set(['status', 'error', 'result', 'results', 'content', 'imageUrl', 'displayMode']);
+const NOT_UNDOABLE = new Set(['status', 'error', 'result', 'results', 'content', 'imageUrl', 'warning', 'displayMode']);
 let lastEdit = { key: '', at: 0 };
 
 /**
@@ -41,6 +41,9 @@ interface FlareWorkflowState {
   executionState: ExecutionState;
   executionProgress: Record<string, NodeExecutionStatus>;
   compiledFlare: string | null;
+  /** Text typed into the Syntax pane and not yet applied to the graph. */
+  syntaxDraft: string | null;
+  setSyntaxDraft: (draft: string | null) => void;
 
   // ===== History =====
   history: {
@@ -225,6 +228,8 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
       executionState: 'idle',
       executionProgress: {},
       compiledFlare: null,
+      syntaxDraft: null,
+      setSyntaxDraft: (syntaxDraft) => set({ syntaxDraft }, false, 'setSyntaxDraft'),
       history: {
         past: [],
         future: [],
@@ -428,6 +433,7 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
             executionState: 'idle',
             executionProgress: {},
             compiledFlare: null,
+            syntaxDraft: null,
             history: { past: [], future: [] },
           },
           false,
@@ -482,6 +488,7 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
             selectedNodeId: null,
             executionState: 'idle',
             executionProgress: {},
+            syntaxDraft: null,
           },
           false,
           'loadWorkflow'

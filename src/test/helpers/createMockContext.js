@@ -9,7 +9,7 @@ export function createMockContext(reply = (body) => `answer from ${body.model}`,
   const calls = [];
   const httpClient = {
     async post(url, body, options) {
-      calls.push({ method: 'POST', url, body, headers: options?.headers });
+      calls.push({ method: 'POST', url, body, headers: options?.headers, signal: options?.signal });
       const answer = await reply(body, url);
       if (typeof answer !== 'string') return answer;
       return {

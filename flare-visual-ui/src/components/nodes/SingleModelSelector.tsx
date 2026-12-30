@@ -13,6 +13,8 @@ interface SingleModelSelectorProps {
     onModelChange: (model: string) => void;
 }
 
+// Search field and list, in screen pixels.
+const DROPDOWN_HEIGHT = 300;
 // Prevent drag from blocking interactions
 const stopPropagation = (e: React.MouseEvent) => e.stopPropagation();
 // Prevent wheel from triggering React Flow zoom
@@ -26,6 +28,7 @@ export const SingleModelSelector = memo(function SingleModelSelector({
     const [searchQuery, setSearchQuery] = useState('');
     const [availableModels, setAvailableModels] = useState<ModelOption[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [opensUp, setOpensUp] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -53,8 +56,19 @@ export const SingleModelSelector = memo(function SingleModelSelector({
                 setSearchQuery('');
             }
         };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setIsOpen(false);
+                setSearchQuery('');
+            }
+        };
+        // Capture phase: the canvas stops mousedown before it would bubble here.
+        document.addEventListener('mousedown', handleClickOutside, true);
+        document.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside, true);
+            document.removeEventListener('keydown', handleEscape);
+        };
     }, []);
 
     // Focus input when dropdown opens
@@ -78,7 +92,12 @@ export const SingleModelSelector = memo(function SingleModelSelector({
             {/* Selected Model Display */}
             <button
                 className="model-selector-button"
-                onClick={() => setIsOpen(!isOpen)}
+                onClick={(e) => {
+                    const { top, bottom } = e.currentTarget.getBoundingClientRect();
+                    const below = window.innerHeight - bottom;
+                    setOpensUp(below < DROPDOWN_HEIGHT && top > below);
+                    setIsOpen(!isOpen);
+                }}
                 onMouseDown={stopPropagation}
             >
                 {currentModel ? (
@@ -100,7 +119,7 @@ export const SingleModelSelector = memo(function SingleModelSelector({
 
             {/* Dropdown Menu */}
             {isOpen && (
-                <div className="model-dropdown-menu nowheel" onMouseDown={stopPropagation} onWheel={stopWheelPropagation}>
+                <div className={`model-dropdown-menu nowheel nodrag ${opensUp ? 'opens-up' : ''}`} onMouseDown={stopPropagation} onWheel={stopWheelPropagation}>
                     {/* Search Input */}
                     <div className="model-search">
                         <FiSearch size={14} />

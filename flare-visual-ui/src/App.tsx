@@ -33,6 +33,8 @@ import { runWorkflow } from './utils/runWorkflow';
 import { cancelRun } from './utils/runController';
 import { getLayoutedElements } from './utils/autoLayout';
 import { validateConnection } from './utils/connectionValidator';
+import { freePosition } from './utils/freePosition';
+import { stripRuntimeState } from './utils/sanitizeWorkflow';
 import { ExecutionMonitor } from './components/ExecutionMonitor';
 import type { FlareNode } from './types/nodes';
 import { DEFAULT_IMAGE_MODEL } from './engine/imageGeneration';
@@ -56,6 +58,16 @@ const edgeTypes = {
   default: CustomEdge,
 };
 
+/** What a run depends on: the definition of the graph, not positions or results. */
+function graphSignature(): string {
+  const { nodes, edges, syntaxDraft } = useFlareWorkflowStore.getState();
+  return JSON.stringify([
+    stripRuntimeState(nodes).map(({ id, data }) => [id, { ...data, content: undefined, displayMode: undefined }]),
+    edges.map((e) => [e.source, e.target, e.targetHandle]),
+    syntaxDraft,
+  ]);
+}
+
 function App() {
   const {
     nodes, edges,
@@ -73,7 +85,13 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showCopied, setShowCopied] = useState(false);
   const [validationMessage, setValidationMessage] = useState<string | null>(null);
-  const [runError, setRunError] = useState<string | null>(null);
+  // A run error is shown until dismissed or until the graph it is about changes.
+  const [failure, setFailure] = useState<{ message: string; graph: string } | null>(null);
+  // Dropped for good, so that undoing the change does not bring it back.
+  if (failure && failure.graph !== graphSignature()) setFailure(null);
+  const runError = failure?.message ?? null;
+  const setRunError = (message: string | null) =>
+    setFailure(message === null ? null : { message, graph: graphSignature() });
   const validationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     sourceNodeId: string;
@@ -93,7 +111,7 @@ function App() {
       50
     );
     return () => window.clearTimeout(id);
-  }, [nodes.length]);
+  }, [nodes.length, showSyntax]);
 
   const onConnect = useCallback(
     (params: Connection | Edge) => storeAddEdge(params as Edge),
@@ -104,7 +122,7 @@ function App() {
     const newNode: Node = {
       id: `input-${Date.now()}`,
       type: 'textInput',
-      position: { x: Math.random() * 200 + 50, y: Math.random() * 200 + 100 },
+      position: freePosition(nodes, 50),
       data: { text: '', placeholder: 'Enter your prompt...' },
     };
     logger.debug('Adding TextInput node:', newNode);
@@ -115,8 +133,8 @@ function App() {
     const newNode: Node = {
       id: `model-${Date.now()}`,
       type: 'modelQuery',
-      position: { x: Math.random() * 200 + 400, y: Math.random() * 200 + 100 },
-      data: { models: ['auto'], temperature: 1.0 },
+      position: freePosition(nodes, 400),
+      data: { models: ['auto'] },
     };
     logger.debug('Adding ModelQuery node:', newNode);
     addNode(asFlareNode(newNode));
@@ -126,7 +144,7 @@ function App() {
     const newNode: Node = {
       id: `output-${Date.now()}`,
       type: 'output',
-      position: { x: Math.random() * 200 + 850, y: Math.random() * 200 + 100 },
+      position: freePosition(nodes, 850),
       data: { displayMode: 'text' as const, content: null },
     };
     logger.debug('Adding Output node:', newNode);
@@ -137,7 +155,7 @@ function App() {
     const newNode: Node = {
       id: `postproc-${Date.now()}`,
       type: 'postProcessing',
-      position: { x: Math.random() * 200 + 650, y: Math.random() * 200 + 100 },
+      position: freePosition(nodes, 650),
       data: { operation: 'vote' },
     };
     logger.debug('Adding PostProcessing node:', newNode);
@@ -148,7 +166,7 @@ function App() {
     const newNode: Node = {
       id: `image-${Date.now()}`,
       type: 'imageGeneration',
-      position: { x: Math.random() * 200 + 400, y: Math.random() * 200 + 300 },
+      position: freePosition(nodes, 400),
       data: {
         model: DEFAULT_IMAGE_MODEL,
         width: 1024,
@@ -188,6 +206,7 @@ function App() {
       rankSpacing: 200,
     });
     applyGraph(layoutedNodes, layoutedEdges);
+    window.setTimeout(() => reactFlowInstance.current?.fitView({ duration: 300, padding: 0.2 }), 50);
   };
 
   const isValidConnection = useCallback(
@@ -382,7 +401,7 @@ function App() {
       )}
 
       {/* Execution progress overlay */}
-      <ExecutionMonitor />
+      <ExecutionMonitor besideSyntax={showSyntax} />
 
       {/* Canvas */}
       <main style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>

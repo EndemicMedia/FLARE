@@ -42,7 +42,7 @@ export function getLayoutedElements<N extends Node, E extends Edge>(
 
     // Add nodes to dagre graph
     nodes.forEach((node) => {
-        dagreGraph.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
+        dagreGraph.setNode(node.id, { width: node.width ?? NODE_WIDTH, height: node.height ?? NODE_HEIGHT });
     });
 
     // Add edges to dagre graph
@@ -61,8 +61,8 @@ export function getLayoutedElements<N extends Node, E extends Edge>(
             ...node,
             position: {
                 // Center the node at the calculated position
-                x: nodeWithPosition.x - NODE_WIDTH / 2,
-                y: nodeWithPosition.y - NODE_HEIGHT / 2,
+                x: nodeWithPosition.x - (node.width ?? NODE_WIDTH) / 2,
+                y: nodeWithPosition.y - (node.height ?? NODE_HEIGHT) / 2,
             },
         };
     });

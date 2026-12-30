@@ -1,17 +1,18 @@
 // START: generateRelayImage function
 /**
  * One image as a relay media job: submit, poll, return its public URL.
+ * Pass `mediaModels` to reuse a model list already fetched.
  */
 import { apiConfig, createRelayClient, supportedSettings, usableImageModel, FlareApiError } from '../../packages/core/dist/index.js';
 
-export async function generateRelayImage(params, context, waitOptions = {}) {
+export async function generateRelayImage(params, context, waitOptions = {}, mediaModels) {
   const { prompt, model: wanted = apiConfig.relay.imageModel, width, height, seed } = params;
   // The relay's image models work in steps of 16 pixels.
   const snap = (side) => Math.round(side / 16) * 16;
   const client = createRelayClient({ provider: context.provider, httpClient: context.httpClient });
 
   const settings = { width: snap(width), height: snap(height), ...(seed !== undefined && { seed }) };
-  const listed = wanted === 'auto' ? [] : await client.listMediaModels();
+  const listed = mediaModels ?? (wanted === 'auto' ? [] : await client.listMediaModels());
   const model = usableImageModel(listed, wanted, prompt);
   const accepted = supportedSettings(listed, model, settings);
   // `publish` gives a URL that can be embedded without the key.

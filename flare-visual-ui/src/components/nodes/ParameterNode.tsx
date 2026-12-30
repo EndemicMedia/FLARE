@@ -43,7 +43,7 @@ export const ParameterNode = memo(function ParameterNode({ data, id }: NodeProps
   const getParameterDescription = () => {
     switch (data.paramType) {
       case 'temperature':
-        return `${getTemperatureLabel()} (${value.toFixed(1)})`;
+        return `${getTemperatureLabel()} (${value})`;
       default:
         return '';
     }
@@ -97,7 +97,7 @@ export const ParameterNode = memo(function ParameterNode({ data, id }: NodeProps
       </div>
 
       {data.error && (
-        <div className="node-error">{data.error}</div>
+        <div className="node-error selectable nodrag nowheel">{data.error}</div>
       )}
 
       <Handle

@@ -4,7 +4,7 @@
  */
 import type { FlareContext } from '../config/context.js';
 import { modelDefaults, errorMessages } from '../config/defaults.js';
-import { chat } from '../relay/chat.js';
+import { chat, type ChatResult } from '../relay/chat.js';
 import { FlareApiError } from '../relay/errors.js';
 
 export interface ModelQueryOptions {
@@ -18,6 +18,14 @@ export async function executeModelQuery(
   opts: ModelQueryOptions,
   context: FlareContext
 ): Promise<string> {
+  return (await queryModel(opts, context)).content;
+}
+
+/** Like executeModelQuery, but keeps which model answered and the token usage. */
+export async function queryModel(
+  opts: ModelQueryOptions,
+  context: FlareContext
+): Promise<ChatResult> {
   const { prompt } = opts;
 
   if (!prompt || typeof prompt !== 'string' || prompt.trim() === '') {
@@ -26,7 +34,7 @@ export async function executeModelQuery(
 
   const model = opts.modelName || context.provider.defaultModel;
   try {
-    const { content } = await chat(
+    return await chat(
       context.httpClient,
       context.provider,
       {
@@ -37,7 +45,6 @@ export async function executeModelQuery(
       },
       { signal: context.signal }
     );
-    return content;
   } catch (error: unknown) {
     if (error instanceof FlareApiError) {
       const tries = error.attempts > 1 ? ` after ${error.attempts} attempts` : '';

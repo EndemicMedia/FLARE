@@ -12,4 +12,6 @@ export { setupInfoRoute } from './setupInfoRoute.js';
 export { setupApiRoutes } from './setupApiRoutes.js';
 export { setupRoutes } from './setupRoutes.js';
 export { sendError } from './sendError.js';
+export { requestSignal } from './requestSignal.js';
+export { setupNotFoundHandler } from './setupNotFoundHandler.js';
 // END: server exports

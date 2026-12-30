@@ -1,36 +1,26 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
 import { compileGraphToFlare } from '../utils/graphToFlare';
-import { parseFlareToGraph, mergeParsedGraph } from '../utils/flareToGraph';
+import { applySyntaxDraft } from '../utils/applySyntaxDraft';
 import { FiCode, FiAlertCircle } from 'react-icons/fi';
 
 export const SyntaxView = () => {
   const nodes = useFlareWorkflowStore((state) => state.nodes);
   const edges = useFlareWorkflowStore((state) => state.edges);
-  const applyGraph = useFlareWorkflowStore((state) => state.applyGraph);
-
   /** The user's unapplied text; null shows the compiled graph. */
-  const [draft, setDraft] = useState<string | null>(null);
+  const draft = useFlareWorkflowStore((state) => state.syntaxDraft);
+  const setDraft = useFlareWorkflowStore((state) => state.setSyntaxDraft);
   const [parseError, setParseError] = useState<string | null>(null);
+
+  // A hidden pane must not keep an invisible draft that blocks Run.
+  useEffect(() => () => setDraft(null), [setDraft]);
 
   const compiled = nodes.length > 0 ? compileGraphToFlare(nodes, edges) : null;
   const syntax = draft ?? compiled?.flareCommand ?? '';
-  const error = parseError ?? (draft === null ? compiled?.errors[0] : undefined);
+  const error = draft === null ? compiled?.errors.join('\n') : parseError;
+  const warnings = draft === null ? (compiled?.warnings ?? []) : [];
 
-  const apply = () => {
-    if (draft === null) return;
-    if (draft !== (compiled?.flareCommand ?? '')) {
-      const result = parseFlareToGraph(draft, `syn${Date.now()}`);
-      if (!result.success) {
-        setParseError(result.error ?? 'Failed to parse FLARE command');
-        return;
-      }
-      const merged = mergeParsedGraph({ nodes, edges }, result);
-      applyGraph(merged.nodes, merged.edges);
-    }
-    setDraft(null);
-    setParseError(null);
-  };
+  const apply = () => setParseError(applySyntaxDraft());
 
   const revert = () => {
     setDraft(null);
@@ -81,10 +71,21 @@ export const SyntaxView = () => {
           </div>
         )}
 
+        {warnings.length > 0 && (
+          <ul
+            aria-label="Warnings"
+            className="p-3 text-sm text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950 rounded border border-amber-200 dark:border-amber-800"
+          >
+            {warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        )}
+
         {error && (
           <div role="alert" className="flex items-start gap-2 p-3 text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950 rounded border border-red-200 dark:border-red-800">
             <FiAlertCircle className="mt-0.5 flex-shrink-0" />
-            <span>{error}</span>
+            <span className="whitespace-pre-line">{error}</span>
           </div>
         )}
       </div>

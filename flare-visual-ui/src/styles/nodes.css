@@ -1406,3 +1406,39 @@
   background: #e74c3c;
   color: white;
 }
+
+/* React Flow makes node text unselectable; answers and errors must be copyable. */
+.flare-node .selectable {
+  user-select: text;
+  cursor: text;
+}
+
+.result-text {
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.result-text,
+.result-content,
+.output-markdown,
+.output-json,
+.node-error,
+.node-notice {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.node-notice {
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border: 1px solid #f39c12;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--text-primary, #212529);
+}
+
+.model-dropdown-menu.opens-up {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 4px;
+}

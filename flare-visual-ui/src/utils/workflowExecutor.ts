@@ -10,6 +10,7 @@ import { compileGraphToFlare, type CompiledWorkflow } from './graphToFlare';
 import { beginNodeRun } from './runController';
 import { holdImageUrl, releaseImageUrls } from './imageUrls';
 import { logger } from './logger';
+import { getOperationById } from '../constants/postProcessing';
 
 export interface ExecuteOptions {
   signal?: AbortSignal;
@@ -24,22 +25,23 @@ export async function executeWorkflow(
   edges: FlareEdge[],
   options: ExecuteOptions = {}
 ): Promise<void> {
+  // Nothing from an earlier run may look like a result of this one.
+  for (const node of nodes) {
+    if (node.type === 'output') store().updateNode(node.id, { content: null, imageUrl: undefined, warning: undefined });
+    if (node.type === 'modelQuery' || node.type === 'postProcessing') store().updateNode(node.id, { result: undefined });
+  }
+
   const imageNodes = nodes.filter((n) => n.type === 'imageGeneration');
   const hasModels = nodes.some((n) => n.type === 'modelQuery');
   const compiled = hasModels ? compileGraphToFlare(nodes, edges) : null;
-  const workflows = compiled?.workflows ?? [];
   const errors = [...(compiled?.errors ?? [])];
+  // The graph runs as a whole or not at all, as the Syntax pane shows it.
+  const workflows = errors.length === 0 ? (compiled?.workflows ?? []) : [];
 
   if (workflows.length === 0 && imageNodes.length === 0) {
     throw new Error(
-      errors[0] ?? 'Incomplete workflow. Add Text Input + Model + Output, or an Image Generation node.'
+      errors.join('\n') || 'Incomplete workflow. Add Text Input + Model + Output, or an Image Generation node.'
     );
-  }
-
-  // Clear the previous results of everything about to run.
-  for (const workflow of workflows) {
-    workflow.outputIds.forEach((id) => store().updateNode(id, { content: null, imageUrl: undefined }));
-    workflow.modelNodeIds.forEach((id) => store().updateNode(id, { result: undefined }));
   }
 
   const results = await Promise.all([
@@ -53,9 +55,8 @@ export async function executeWorkflow(
 }
 
 async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteOptions): Promise<string[]> {
-  const answers = new Map<string, string[]>();
-  const failures = new Map<string, string>();
   const errors: string[] = [];
+  const models = new Map<string, { texts: string[]; errors: string[] }>();
   const ids = (w: CompiledWorkflow) => [...w.modelNodeIds, ...w.postNodeIds, ...w.outputIds];
 
   workflows.flatMap(ids).forEach((id) => store().setNodeStatus(id, 'loading'));
@@ -64,37 +65,55 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
     workflows.map(async (workflow) => {
       logger.debug('Executing FLARE command:', workflow.text);
       try {
-        const { result, modelResponses } = await executeFlareCommand(workflow.text, options);
+        const { result, modelResponses, operations } = await executeFlareCommand(workflow.text, options);
         if (options.signal?.aborted) return;
 
-        for (const nodeId of workflow.modelNodeIds) {
-          const node = store().getNode(nodeId);
-          const data = node?.data as { model?: string; models?: string[] } | undefined;
-          const own = data?.models?.length ? data.models : [data?.model];
-          const mine = modelResponses.filter((r) => own.includes(r.model));
-          const failed = mine.find((r) => !r.success);
-          const text = mine.filter((r) => r.success).map((r) => r.response).join('\n\n');
-          store().updateNode(nodeId, { result: text || undefined });
-          store().setNodeStatus(nodeId, failed && !text ? 'error' : 'completed', text, failed ? `${failed.model}: ${failed.error}` : undefined);
+        for (const { nodeId, start, count } of workflow.modelSlots) {
+          const mine = modelResponses.slice(start, start + count);
+          const entry = models.get(nodeId) ?? { texts: [], errors: [] };
+          models.set(nodeId, entry);
+          for (const r of mine) {
+            const value = r.success ? r.response! : `${r.model}: ${r.error}`;
+            const list = r.success ? entry.texts : entry.errors;
+            // A node shared by two commands shows each distinct answer once.
+            if (!list.includes(value)) list.push(value);
+          }
         }
-        workflow.postNodeIds.forEach((id) => store().setNodeStatus(id, 'completed'));
-        for (const id of workflow.outputIds) answers.set(id, [...(answers.get(id) ?? []), result]);
+
+        const notices = modelResponses.filter((r) => !r.success).map((r) => `Model ${r.model} failed: ${r.error}`);
+        const fallbacks = new Map<string, string>();
+        for (const report of operations) {
+          if (report.outcome !== 'fallback') continue;
+          const name = getOperationById(report.operation)?.name ?? report.operation;
+          const message = `${name} failed (model ${report.model}): ${report.error}. Showing the unprocessed answers instead.`;
+          fallbacks.set(report.operation, message);
+          notices.push(message);
+        }
+
+        workflow.postNodeIds.forEach((id, i) => {
+          const fallback = fallbacks.get(workflow.postOperations[i]);
+          store().setNodeStatus(id, fallback ? 'error' : 'completed', null, fallback);
+        });
+        const last = workflow.postNodeIds[workflow.postNodeIds.length - 1];
+        if (workflow.outputIds.length === 0 && last) store().updateNode(last, { result });
+        for (const id of workflow.outputIds) {
+          store().updateNode(id, { content: result, warning: notices.join('\n') || undefined });
+          store().setNodeStatus(id, 'completed', result);
+        }
       } catch (error: unknown) {
         if (options.signal?.aborted) return;
         const message = describeError(error);
         errors.push(message);
-        [...workflow.modelNodeIds, ...workflow.postNodeIds].forEach((id) => store().setNodeStatus(id, 'error', null, message));
-        workflow.outputIds.forEach((id) => failures.set(id, message));
+        ids(workflow).forEach((id) => store().setNodeStatus(id, 'error', null, message));
       }
     })
   );
   if (options.signal?.aborted) return [];
 
-  for (const id of new Set(workflows.flatMap((w) => w.outputIds))) {
-    const content = answers.get(id)?.join('\n\n---\n\n') ?? null;
-    const error = failures.get(id);
-    store().updateNode(id, { content });
-    store().setNodeStatus(id, error ? 'error' : 'completed', content, error);
+  for (const [nodeId, { texts, errors: failed }] of models) {
+    const text = texts.join('\n\n');
+    store().updateNode(nodeId, { result: text || undefined });
+    store().setNodeStatus(nodeId, failed.length && !text ? 'error' : 'completed', text, failed.join('\n') || undefined);
   }
   return errors;
 }

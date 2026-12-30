@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import { startApp } from '../helpers/startApp.js';
 
 const FLUX = 'workers-ai/@cf/black-forest-labs/flux-1-schnell';
-const MEDIA_MODELS = { data: [{ id: FLUX, modality: 'image', endpoints: ['/v1/image'], params: { prompt: {}, steps: {} } }] };
+const MEDIA_MODELS = { data: [{ id: FLUX, modality: 'image', endpoints: ['/v1/image'], params: { prompt: {}, steps: {} } }, { id: 'tts', modality: 'audio', endpoints: ['/v1/audio'] }] };
 const PUBLIC_URL = 'https://relay.test/v1/media/public/token/image-0.webp';
 
 const accept = (body, url) => ({
@@ -46,6 +46,22 @@ describe('POST /generate-image (mock relay)', () => {
       const res = await app.http.post('/generate-image', { prompt: 'x', model: 'auto', count: 2 });
       expect(res.data.count).to.equal(2);
       expect(res.data.images).to.have.lengthOf(2);
+    });
+
+    it('rejects a model that is not a string or not an image model', async () => {
+      const from = app.calls.length;
+      for (const model of [null, 5, '', 'tts']) {
+        const res = await app.http.post('/generate-image', { prompt: 'x', model });
+        expect(res.status, String(model)).to.equal(400);
+        expect(res.data.success).to.be.false;
+      }
+      expect(app.calls.slice(from).filter((c) => c.method === 'POST')).to.be.empty;
+    });
+
+    it('fetches the model list once for several images', async () => {
+      const from = app.calls.length;
+      await app.http.post('/generate-image', { prompt: 'x', count: 3 });
+      expect(app.calls.slice(from).filter((c) => c.url.endsWith('/v1/media/models'))).to.have.lengthOf(1);
     });
 
     it('rejects a bad prompt, size or count without calling the relay', async () => {

@@ -3,6 +3,7 @@
  */
 import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
 import { beginRun, endRun } from './runController';
+import { applySyntaxDraft } from './applySyntaxDraft';
 import { executeWorkflow, type ExecuteOptions } from './workflowExecutor';
 
 const BUSY = new Set(['loading', 'running']);
@@ -12,6 +13,12 @@ export async function runWorkflow(options: Omit<ExecuteOptions, 'signal'> = {}):
   const controller = beginRun();
   if (!controller) return null;
   const { signal } = controller;
+
+  const draftError = applySyntaxDraft();
+  if (draftError) {
+    endRun(controller);
+    return `Not run: the FLARE command in the Syntax pane has an error. ${draftError}\nFix it or press Revert.`;
+  }
 
   signal.addEventListener('abort', () => {
     const state = useFlareWorkflowStore.getState();

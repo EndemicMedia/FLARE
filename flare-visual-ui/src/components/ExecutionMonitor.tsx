@@ -6,6 +6,7 @@
  */
 
 import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
+import { nodeTypeName } from '../constants/nodeTypes';
 
 const STATUS_ICONS: Record<string, string> = {
   idle: '⬜',
@@ -38,6 +39,7 @@ const HIDDEN_PARAM_KEYS = new Set([
   'content',
   'result',
   'imageUrl',
+  'warning',
 ]);
 
 /** Format a single param value for compact display. */
@@ -56,7 +58,7 @@ function getNodeParams(data: Record<string, unknown>): Array<[string, string]> {
     .map(([key, value]) => [key, formatParamValue(value)] as [string, string]);
 }
 
-export function ExecutionMonitor() {
+export function ExecutionMonitor({ besideSyntax = false }: { besideSyntax?: boolean }) {
   const executionState = useFlareWorkflowStore((s) => s.executionState);
   const executionProgress = useFlareWorkflowStore((s) => s.executionProgress);
   const nodes = useFlareWorkflowStore((s) => s.nodes);
@@ -76,7 +78,7 @@ export function ExecutionMonitor() {
 
   return (
     <div
-      className="fixed bottom-6 right-6 z-40 bg-gray-900/95 border border-gray-700 rounded-xl shadow-2xl p-4 min-w-[220px] max-w-xs"
+      className={`fixed bottom-6 ${besideSyntax ? 'right-[25.5rem]' : 'right-6'} z-40 bg-gray-900/95 border border-gray-700 rounded-xl shadow-2xl p-4 min-w-[220px] max-w-xs`}
       role="status"
       aria-live="polite"
     >
@@ -111,7 +113,7 @@ export function ExecutionMonitor() {
           const icon = STATUS_ICONS[status] ?? '⬜';
           const color = STATUS_COLORS[status] ?? 'text-gray-400';
           const data = node.data as Record<string, unknown>;
-          const label = data.label || data.text || node.type || node.id;
+          const label = data.label || data.text || nodeTypeName(node.type);
           const params = getNodeParams(data);
           const error = typeof data.error === 'string' ? data.error : null;
 
@@ -127,7 +129,7 @@ export function ExecutionMonitor() {
                 role="tooltip"
               >
                 <div className="text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">
-                  {String(node.type)} · {String(node.id)}
+                  {nodeTypeName(node.type)}
                 </div>
                 {params.length > 0 ? (
                   <dl className="space-y-1">

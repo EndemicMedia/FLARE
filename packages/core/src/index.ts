@@ -5,6 +5,7 @@ export type { FlareContext, ContextOptions } from './config/context.js';
 export type { FlareCommandMatch } from './parser/index.js';
 export type { FlareExecutionResult } from './core/executeFlareCommand.js';
 export type { ModelQueryResult, ModelQueryOptions } from './models/index.js';
+export type { OperationReport } from './postProcessing/index.js';
 
 // Parser
 export {

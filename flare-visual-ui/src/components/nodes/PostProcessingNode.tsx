@@ -149,13 +149,13 @@ export const PostProcessingNode = memo(function PostProcessingNode({ data, id, s
         {data.result && (
           <div className="processing-result">
             <div className="result-label">Result:</div>
-            <div className="result-content">{data.result}</div>
+            <div className="result-content selectable nodrag nowheel">{data.result}</div>
           </div>
         )}
       </div>
 
       {data.error && (
-        <div className="node-error">{data.error}</div>
+        <div className="node-error selectable nodrag nowheel">{data.error}</div>
       )}
 
       <Handle

@@ -85,6 +85,78 @@ describe('executeFlareCommand (integration)', () => {
     expect(result).toContain('Beta');
   });
 
+  /** Answers by requested model; an unlisted model fails with 400. */
+  function byModel(answers: Record<string, string>): FlareContext {
+    return {
+      httpClient: {
+        get: noGet,
+        async post(_url: string, body: unknown): Promise<HttpResponse> {
+          const { model } = body as { model: string };
+          if (!(model in answers)) {
+            return { status: 400, data: { error: { code: 'model_not_found', message: 'no such model' } } };
+          }
+          return {
+            status: 200,
+            headers: { 'x-broker-model': `${model}@host` },
+            data: { choices: [{ message: { content: answers[model] } }], usage: { total_tokens: 7 } },
+          };
+        },
+      },
+      provider: createProviderConfig({ apiKey: 'rk_test' }),
+    };
+  }
+
+  it('reports which models answered and which failed', async () => {
+    const { modelResponses, operations } = await executeFlareCommand(
+      '{ flare model:a,typo `Test` }',
+      byModel({ a: 'Alpha' })
+    );
+    expect(modelResponses[0]).toMatchObject({
+      model: 'a', success: true, response: 'Alpha', answeredBy: 'a@host', usage: { total_tokens: 7 },
+    });
+    expect(modelResponses[1]).toMatchObject({ model: 'typo', success: false, errorCode: 'model_not_found', status: 400 });
+    expect(operations).toEqual([]);
+  });
+
+  it.each(['vote', 'sum', 'diff', 'exp'])('reports that %s fell back when its model fails', async (operation) => {
+    const { result, operations } = await executeFlareCommand(
+      `{ flare model:a,b ${operation}:typo \`Test\` }`,
+      byModel({ a: 'Alpha', b: 'Beta' })
+    );
+    expect(result).toContain('Alpha');
+    expect(operations).toEqual([
+      expect.objectContaining({
+        operation, outcome: 'fallback', model: 'typo', errorCode: 'model_not_found', status: 400,
+        error: expect.stringContaining('no such model'),
+      }),
+    ]);
+  });
+
+  it('reports applied and skipped operations in order, with the model used', async () => {
+    const { operations } = await executeFlareCommand(
+      '{ flare model:a,b filter comb vote:judge sum diff exp `Test` }',
+      byModel({ a: 'Alpha', b: 'Beta', judge: 'Best' })
+    );
+    expect(operations.map((o) => [o.operation, o.outcome])).toEqual([
+      ['filter', 'applied'],
+      ['comb', 'applied'],
+      ['vote', 'skipped'],
+      ['sum', 'skipped'],
+      ['diff', 'skipped'],
+      ['exp', 'applied'],
+    ]);
+    expect(operations[5]).toMatchObject({ model: 'a', answeredBy: 'a@host', usage: { total_tokens: 7 } });
+
+    const voted = await executeFlareCommand(
+      '{ flare model:a,b vote:judge `Test` }',
+      byModel({ a: 'Alpha', b: 'Beta', judge: 'Best' })
+    );
+    expect(voted.result).toBe('Best');
+    expect(voted.operations).toEqual([
+      { operation: 'vote', outcome: 'applied', model: 'judge', answeredBy: 'judge@host', usage: { total_tokens: 7 } },
+    ]);
+  });
+
   it('throws on invalid syntax', async () => {
     const ctx = mockContext(['x']);
     await expect(

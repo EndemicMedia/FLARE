@@ -85,6 +85,8 @@ export interface OutputNodeData extends BaseNodeData {
   displayMode: 'text' | 'json' | 'markdown';
   content: string | null;
   imageUrl?: string;
+  /** What failed on the way to this content: models, or operations that fell back. */
+  warning?: string;
 }
 
 /**

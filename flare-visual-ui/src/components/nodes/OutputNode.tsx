@@ -95,7 +95,7 @@ export const OutputNode = memo(function OutputNode({ data, id, selected }: NodeP
               className={`mode-button ${data.displayMode === 'markdown' ? 'active' : ''}`}
               onClick={() => handleDisplayModeChange('markdown')}
               onMouseDown={stopPropagation}
-              title="Markdown mode"
+              title="Markdown source"
             >
               MD
             </button>
@@ -113,13 +113,17 @@ export const OutputNode = memo(function OutputNode({ data, id, selected }: NodeP
           )}
         </div>
 
-        <div className="output-display">
+        {data.warning && (
+          <div className="node-notice selectable nodrag" role="note">{data.warning}</div>
+        )}
+
+        <div className="output-display selectable nodrag nowheel">
           {renderContent()}
         </div>
       </div>
 
       {data.error && (
-        <div className="node-error">{data.error}</div>
+        <div className="node-error selectable nodrag nowheel">{data.error}</div>
       )}
     </div>
   );

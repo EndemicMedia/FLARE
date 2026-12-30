@@ -1,4 +1,5 @@
 import { type Connection, type Edge, type Node } from 'reactflow';
+import { nodeTypeName } from '../constants/nodeTypes';
 
 /**
  * Validates a connection between two nodes
@@ -78,10 +79,13 @@ export function validateConnection(
     // Model Query
     // Valid targets: Post Processing, Output, Model Query (chaining), Flare Command
     if (sourceType === 'modelQuery') {
-        if (['postProcessing', 'output', 'modelQuery', 'flareCommand'].includes(targetType!)) {
-            return { isValid: true };
+        if (['postProcessing', 'output', 'flareCommand'].includes(targetType!)) {
+            return mergesBranches(sourceType, targetNode, nodes, edges);
         }
-        return { isValid: false, message: `Model Query cannot connect to ${targetType}` };
+        if (targetType === 'modelQuery') {
+            return { isValid: false, message: NO_CHAINING };
+        }
+        return { isValid: false, message: `Model Query cannot connect to ${nodeTypeName(targetType)}` };
     }
 
     // Image Generation
@@ -96,10 +100,13 @@ export function validateConnection(
     // Post Processing
     // Valid targets: Post Processing, Output, Model Query, Flare Command
     if (sourceType === 'postProcessing') {
-        if (['postProcessing', 'output', 'modelQuery', 'flareCommand'].includes(targetType!)) {
-            return { isValid: true };
+        if (['postProcessing', 'output', 'flareCommand'].includes(targetType!)) {
+            return mergesBranches(sourceType, targetNode, nodes, edges);
         }
-        return { isValid: false, message: `Post Processing cannot connect to ${targetType}` };
+        if (targetType === 'modelQuery') {
+            return { isValid: false, message: NO_CHAINING };
+        }
+        return { isValid: false, message: `Post-Processing cannot connect to ${nodeTypeName(targetType)}` };
     }
 
     // Flare Command (Nested Workflow)
@@ -112,6 +119,24 @@ export function validateConnection(
     }
 
     // Default: Allow if unknown types (future proofing, or fail safe)
+    return { isValid: true };
+}
+
+const NO_CHAINING =
+    'Models cannot be chained: a FLARE command sends the same prompt to every model. Connect the Text Input to each model.';
+
+/** A target takes either model answers or the result of one earlier operation. */
+function mergesBranches(sourceType: string, target: Node, nodes: Node[], edges: Edge[]): ValidationResult {
+    const others = edges
+        .filter((e) => e.target === target.id)
+        .map((e) => nodes.find((n) => n.id === e.source)?.type);
+    const post = sourceType === 'postProcessing';
+    if (others.includes('postProcessing') || (post && others.includes('modelQuery'))) {
+        return {
+            isValid: false,
+            message: 'Branches cannot be merged: connect the models to the first operation and chain the operations.',
+        };
+    }
     return { isValid: true };
 }
 

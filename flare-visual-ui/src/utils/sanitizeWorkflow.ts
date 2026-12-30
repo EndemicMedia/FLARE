@@ -5,7 +5,7 @@
 import type { FlareNode } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
 
-const RUNTIME_DATA = ['status', 'error', 'result', 'results', 'inputs', 'imageUrl'];
+const RUNTIME_DATA = ['status', 'error', 'result', 'results', 'inputs', 'imageUrl', 'warning'];
 const NODE_TYPES = ['textInput', 'modelQuery', 'parameter', 'postProcessing', 'output', 'imageGeneration'];
 /** Node types of earlier versions that are no longer offered. */
 const REMOVED_TYPES = ['flareCommand'];
@@ -49,6 +49,22 @@ function checkNode(node: unknown): FlareNode {
   return node as unknown as FlareNode;
 }
 
+/**
+ * Earlier versions gave every new Model Query node `temperature: 1`, the core
+ * default. Next to a different value it would now be a conflict, so it is dropped.
+ */
+function dropOldDefaultTemperature(nodes: FlareNode[]): FlareNode[] {
+  const temperatureOf = (node: FlareNode) =>
+    node.type === 'modelQuery' ? (node.data as { temperature?: number }).temperature : undefined;
+  if (!nodes.some((n) => (temperatureOf(n) ?? 1) !== 1)) return nodes;
+  return nodes.map((node) => {
+    if (temperatureOf(node) !== 1) return node;
+    const data = { ...node.data } as Record<string, unknown>;
+    delete data.temperature;
+    return { ...node, data: data as unknown as FlareNode['data'] };
+  });
+}
+
 /** Throws on a malformed graph. Nodes of removed types are dropped with their edges. */
 export function checkGraph(nodes: unknown[], edges: unknown[]): { nodes: FlareNode[]; edges: FlareEdge[] } {
   const kept = nodes.filter((n) => !(isObject(n) && REMOVED_TYPES.includes(n.type as string))).map(checkNode);
@@ -60,5 +76,5 @@ export function checkGraph(nodes: unknown[], edges: unknown[]): { nodes: FlareNo
     }
     return ids.has(edge.source as string) && ids.has(edge.target as string);
   }) as FlareEdge[];
-  return { nodes: kept, edges: checkedEdges };
+  return { nodes: dropOldDefaultTemperature(kept), edges: checkedEdges };
 }

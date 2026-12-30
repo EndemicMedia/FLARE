@@ -7,11 +7,14 @@ import type { ModelQueryResult } from '../models/queryMultiple.js';
 import { parseFlareCommand, validateParsedCommand } from '../parser/index.js';
 import { queryMultipleModels } from '../models/queryMultiple.js';
 import { FlareApiError } from '../relay/errors.js';
-import { applyPostProcessing } from '../postProcessing/index.js';
+import { applyPostProcessing, type OperationReport } from '../postProcessing/index.js';
 
 export interface FlareExecutionResult {
   result: string;
+  /** One entry per requested model, in command order, answered or failed. */
   modelResponses: ModelQueryResult[];
+  /** One entry per post-processing operation, in the order they ran. */
+  operations: OperationReport[];
 }
 
 /**
@@ -51,7 +54,8 @@ export async function executeFlareCommand(
     });
   }
 
-  const result = await applyPostProcessing(successful, parsed.postProcessing, parsed, context);
+  const operations: OperationReport[] = [];
+  const result = await applyPostProcessing(successful, parsed.postProcessing, parsed, context, operations);
 
-  return { result, modelResponses };
+  return { result, modelResponses, operations };
 }

@@ -27,7 +27,10 @@ export function parseFlareToGraph(text: string, idPrefix = 'syn'): ParseResult {
     matches.forEach((match, index) => {
       const parsed = parseFlareCommand(match.text);
       validateParsedCommand(parsed);
-      addCommand(parsed, `${idPrefix}-${index}`, nodes, edges);
+      // The parser fills in a default; keep "no temperature" as no temperature.
+      const outsidePrompt = match.text.replace(/`(\\.|[^`\\])*`/g, '');
+      const temperature = /\stemp(erature)?:/.test(outsidePrompt) ? parsed.temp : undefined;
+      addCommand(parsed, temperature, `${idPrefix}-${index}`, nodes, edges);
     });
 
     const laidOut = getLayoutedElements(nodes, edges);
@@ -37,7 +40,7 @@ export function parseFlareToGraph(text: string, idPrefix = 'syn'): ParseResult {
   }
 }
 
-function addCommand(parsed: ParsedFlareCommand, prefix: string, nodes: FlareNode[], edges: FlareEdge[]): void {
+function addCommand(parsed: ParsedFlareCommand, temperature: number | undefined, prefix: string, nodes: FlareNode[], edges: FlareEdge[]): void {
   const connect = (source: string, target: string, targetHandle: string) =>
     edges.push({ id: `${source}--${target}`, source, sourceHandle: 'output', target, targetHandle });
   const position = { x: 0, y: 0 };
@@ -45,9 +48,9 @@ function addCommand(parsed: ParsedFlareCommand, prefix: string, nodes: FlareNode
   const inputId = `${prefix}-input`;
   nodes.push({ id: inputId, type: 'textInput', position, data: { text: parsed.command, placeholder: 'Enter your prompt...' } });
 
-  let last = [...new Set(parsed.model)].map((model, i) => {
+  let last = parsed.model.map((model, i) => {
     const id = `${prefix}-model-${i}`;
-    nodes.push({ id, type: 'modelQuery', position, data: { model, models: [model], temperature: parsed.temp } });
+    nodes.push({ id, type: 'modelQuery', position, data: { model, models: [model], ...(temperature === undefined ? {} : { temperature }) } });
     connect(inputId, id, 'input');
     return id;
   });
