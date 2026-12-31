@@ -42,13 +42,13 @@ describe('command settings on the prompt node', () => {
     fireEvent.change(screen.getByRole('slider'), { target: { value: '0.3' } });
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '500' } });
     fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: 'Be brief.' } });
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Strict/ }));
     expect(command()).toBe('{ flare model:a,b temp:0.3 max:500 system:`Be brief.` strict vote `Q` }');
 
     fireEvent.click(screen.getByRole('button', { name: 'Use the default' }));
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: '' } });
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Strict/ }));
     expect(command()).toBe('{ flare model:a,b vote `Q` }');
   });
 

@@ -43,6 +43,14 @@ export interface CommandSettings {
   system?: string;
   /** A failed operation is an error instead of a fallback. */
   strict?: boolean;
+  /** Ask only the models the command names. */
+  exact?: boolean;
+  /** `let:`: other prompts use the result as `{$name}`. */
+  name?: string;
+  /** `first:`: asked before the connected models, which are then asked only if needed. */
+  first?: string[];
+  /** `check:`: judges the answer of a single `first` model. */
+  check?: string;
 }
 
 /**
@@ -85,7 +93,7 @@ export interface ParameterNodeData extends BaseNodeData {
  * Supports multiple dynamic inputs
  */
 export interface PostProcessingNodeData extends BaseNodeData {
-  operation: 'sum' | 'vote' | 'comb' | 'diff' | 'exp' | 'filter';
+  operation: 'sum' | 'vote' | 'comb' | 'diff' | 'exp' | 'filter' | 'majority';
   model?: string; // Optional model for post-processing (e.g., vote_model)
   inputCount?: number; // Number of input handles (default: 2)
   inputs?: string[]; // Array of input values

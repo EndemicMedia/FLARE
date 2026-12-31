@@ -4,6 +4,10 @@
   "description": "FLARE: Fractal Language for Autonomous Recursive Expansion - Atomic Architecture Implementation",
   "main": "src/server.js",
   "type": "module",
+  "bin": {
+    "flare": "src/flare.js",
+    "flare-mcp": "src/flareMcp.js"
+  },
   "scripts": {
     "postinstall": "npm --prefix packages/core ci",
     "build:core": "npm --prefix packages/core run build",

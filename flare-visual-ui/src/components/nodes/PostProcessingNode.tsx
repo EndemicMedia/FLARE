@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo } from 'react';
 import { useUpdateNodeInternals, type NodeProps } from 'reactflow';
 import { modelOperations } from '@flare/core';
 import type { PostProcessingNodeData } from '../../types/nodes';
-import { FiFilter, FiPlus, FiMinus, FiX, FiAlignLeft, FiAward, FiLayers, FiColumns, FiMaximize2 } from 'react-icons/fi';
+import { FiFilter, FiPlus, FiMinus, FiX, FiAlignLeft, FiAward, FiLayers, FiColumns, FiMaximize2, FiCheckCircle } from 'react-icons/fi';
 import { POST_PROCESSING_OPERATIONS, getOperationById } from '../../constants/postProcessing';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
 import { FlareHandle } from './FlareHandle';
@@ -19,6 +19,7 @@ const ICONS: Record<string, typeof FiFilter> = {
   columns: FiColumns,
   maximize: FiMaximize2,
   filter: FiFilter,
+  'check-circle': FiCheckCircle,
 };
 
 // Prevent drag from blocking button clicks

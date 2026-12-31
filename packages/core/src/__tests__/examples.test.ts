@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import {
+  advancedExamples,
   createContext,
+  executeFlareDocument,
   estimateCalls,
   examples,
   executeFlareCommand,
@@ -27,7 +29,8 @@ function mockRelay(reply?: () => HttpResponse) {
       calls.push(sent);
       if (reply) return reply();
       const judge = sent.messages[sent.messages.length - 1].content.startsWith('You are judging');
-      const content = judge ? '1' : `An answer number ${calls.length} that is long enough to keep.`;
+      const label = sent.messages[0].content.includes('one word only');
+      const content = judge ? '1' : label ? 'billing' : `An answer number ${calls.length} that is long enough to keep.`;
       return { status: 200, data: { choices: [{ message: { content }, finish_reason: 'stop' }] } };
     },
   };
@@ -38,9 +41,9 @@ function mockRelay(reply?: () => HttpResponse) {
 const specs = examples.map((e) => ({ example: e, spec: parseFlare(e.command) }));
 
 describe('examples', () => {
-  it('has 12 to 16, with unique kebab-case ids and complete text', () => {
+  it('has 12 to 20, with unique kebab-case ids and complete text', () => {
     expect(examples.length).toBeGreaterThanOrEqual(12);
-    expect(examples.length).toBeLessThanOrEqual(16);
+    expect(examples.length).toBeLessThanOrEqual(20);
     expect(new Set(examples.map((e) => e.id)).size).toBe(examples.length);
     expect(new Set(examples.map((e) => e.title)).size).toBe(examples.length);
     for (const e of examples) {
@@ -60,6 +63,17 @@ describe('examples', () => {
     for (const e of examples) expect(doc).toContain(e.command);
   });
 
+  it.each(advancedExamples)('$id runs as a document, documented, with aliases only', async (example) => {
+    const { context } = mockRelay();
+    const run = await executeFlareDocument(example.text, context);
+    expect(run.commands.every((c) => c.success)).toBe(true);
+    for (const { command } of run.commands) {
+      const { model, first = [], check } = parseFlare(command);
+      for (const id of [...model, ...first, ...(check ? [check] : [])]) expect(id).toMatch(/^auto(:[a-z-]+)?$/);
+    }
+    expect(readFileSync(new URL('../../../../docs/EXAMPLES.md', import.meta.url), 'utf8')).toContain(example.text);
+  });
+
   it('names routing aliases only, so no example goes stale with the catalogue', () => {
     for (const { spec } of specs) {
       const named = [...spec.model, ...spec.operations.flatMap((o) => (o.model ? [o.model] : []))];
@@ -69,7 +83,7 @@ describe('examples', () => {
 
   it('shows every model operation and parameter', () => {
     const operations = new Set(specs.flatMap(({ spec }) => spec.operations.map((o) => o.name)));
-    for (const name of ['vote', 'sum', 'diff', 'comb', 'exp']) expect(operations).toContain(name);
+    for (const name of ['vote', 'sum', 'diff', 'comb', 'exp', 'majority']) expect(operations).toContain(name);
     for (const key of ['system', 'maxTokens', 'temp'] as const) {
       expect(specs.some(({ spec }) => spec[key] !== undefined)).toBe(true);
     }

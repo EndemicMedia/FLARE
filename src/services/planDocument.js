@@ -1,21 +1,14 @@
 // START: planDocument function
 /**
  * Every FLARE command of a text, in order, parsed and costed before anything
- * runs. A command that may not run carries the `error` instead of an estimate.
+ * runs. A command that may not run carries the `error` instead of an estimate:
+ * a parse, budget or reference error.
  */
-import { findFlareCommands, parseFlare, estimateCalls, FlareBudgetError } from '../../packages/core/dist/index.js';
+import { planFlareDocument } from '../../packages/core/dist/index.js';
 
 export function planDocument(text, maxCalls) {
-  return findFlareCommands(text).map(({ start, end, text: command }) => {
-    try {
-      const estimate = estimateCalls(parseFlare(command));
-      if (maxCalls !== undefined && estimate.total > maxCalls) {
-        throw new FlareBudgetError(estimate.total, maxCalls);
-      }
-      return { command, start, end, estimate };
-    } catch (error) {
-      return { command, start, end, error };
-    }
-  });
+  return planFlareDocument(text, { maxCalls }).map(({ command, start, end, estimate, error }) => (
+    error ? { command, start, end, error } : { command, start, end, estimate }
+  ));
 }
 // END: planDocument function

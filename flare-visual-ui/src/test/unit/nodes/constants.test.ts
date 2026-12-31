@@ -7,8 +7,8 @@ import {
 } from '../../../constants/postProcessing';
 
 describe('Post-Processing Operations', () => {
-  it('should have all 6 operations defined', () => {
-    expect(POST_PROCESSING_OPERATIONS.length).toBe(6);
+  it('should have all 7 operations defined', () => {
+    expect(POST_PROCESSING_OPERATIONS.length).toBe(7);
   });
 
   it('should have expected operation IDs', () => {

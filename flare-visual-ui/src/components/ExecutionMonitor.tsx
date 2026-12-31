@@ -5,12 +5,13 @@
  * status while the workflow is running. Auto-hides when idle.
  */
 
-import { useEffect, useState } from 'react';
 import { FiX } from 'react-icons/fi';
-import type { RunWait } from '../types/run';
+import type { ModelRun, RunWait } from '../types/run';
 import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
 import { nodeTypeName } from '../constants/nodeTypes';
 import { formatCalls, formatDuration } from '../utils/runReport';
+import { useAnswersSoFar as goOn, useLive } from '../store/liveStore';
+import { useNow } from '../hooks/useNow';
 
 // Node data keys that are internal/noise — not useful as operation parameters.
 const HIDDEN_PARAM_KEYS = new Set([
@@ -46,13 +47,16 @@ function getNodeParams(data: Record<string, unknown>): Array<[string, string]> {
     .map(([key, value]) => [key, formatParamValue(value)] as [string, string]);
 }
 
+function Elapsed() {
+  const startedAt = useLive((s) => s.startedAt);
+  const now = useNow();
+  if (startedAt === null) return null;
+  return <span className="monitor-elapsed">{Math.max(0, Math.floor((now - startedAt) / 1000))} s</span>;
+}
+
 /** Counts down, so that waiting for the relay does not look like a hang. */
 function Waiting({ waiting }: { waiting: RunWait[] }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow();
 
   return (
     <ul className="monitor-waiting">
@@ -79,6 +83,7 @@ export function ExecutionMonitor() {
   const resetExecution = useFlareWorkflowStore((s) => s.resetExecution);
   const progress = useFlareWorkflowStore((s) => s.runProgress);
   const summary = useFlareWorkflowStore((s) => s.runSummary);
+  const canGoOn = useLive((s) => Object.values(s.commands).some((c) => c.finish));
 
   if (executionState === 'idle' && Object.keys(executionProgress).length === 0) {
     return null;
@@ -100,6 +105,7 @@ export function ExecutionMonitor() {
       <div className="monitor-head">
         <strong>Execution</strong>
         {executionState === 'running' && <span className="monitor-state running">Running</span>}
+        {executionState === 'running' && <Elapsed />}
         {executionState === 'completed' && (
           <span className={`monitor-state ${degraded ? 'degraded' : 'done'}`}>{degraded ? 'Done, degraded' : 'Done'}</span>
         )}
@@ -124,17 +130,31 @@ export function ExecutionMonitor() {
             <div style={{ width: `${(100 * progress.done) / progress.total}%` }} />
           </div>
           <p className="monitor-note">
-            {progress.done} of ≤ {formatCalls(progress.total)} finished
+            {progress.done} of {formatCalls(progress.total)} finished
           </p>
         </div>
+      )}
+
+      {executionState === 'running' && canGoOn && (
+        <button
+          type="button"
+          className="tb-btn outlined monitor-go"
+          onClick={goOn}
+          title="Stop waiting for the other models and finish with the answers that have arrived"
+        >
+          Use the answers so far
+        </button>
       )}
 
       {executionState === 'running' && progress?.waiting?.length ? <Waiting waiting={progress.waiting} /> : null}
 
       <ul className="monitor-list">
         {activeEntries.map((node) => {
-          const status = node.data.status || 'idle';
           const data = node.data as Record<string, unknown>;
+          // A model node none of whose models were needed did not complete anything.
+          const runs = node.type === 'modelQuery' && Array.isArray(data.report) ? (data.report as ModelRun[]) : [];
+          const unused = node.data.status === 'completed' && runs.length > 0 && runs.every((run) => run.notNeeded);
+          const status = unused ? 'idle' : node.data.status || 'idle';
           const asked = Array.isArray(data.models) ? data.models.join(', ') : '';
           const label = data.label || data.text || asked || nodeTypeName(node.type);
           const params = getNodeParams(data);
@@ -144,7 +164,7 @@ export function ExecutionMonitor() {
             <li key={node.id} tabIndex={0}>
               <span className={`monitor-dot ${status}`} aria-hidden="true" />
               <span className="monitor-name">{String(label)}</span>
-              <span className="monitor-status">{status === 'loading' ? 'running' : status}</span>
+              <span className="monitor-status">{unused ? 'not needed' : status === 'loading' ? 'running' : status}</span>
 
               {/* Hover info box: all operation parameters */}
               <div className="monitor-params" role="tooltip">

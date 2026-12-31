@@ -3,6 +3,7 @@ export type {
   ParsedFlareCommand,
   PostProcessingCommand,
   OperationSpec,
+  Reference,
   FlareSpec,
   FlareSpecInput,
   FlareAst,
@@ -57,7 +58,7 @@ export { FetchHttpClient } from './transport/index.js';
 export * from './relay/index.js';
 
 // Config
-export { apiConfig, modelDefaults, runDefaults, postProcessingConfig, recoveryDefaults, errorMessages } from './config/defaults.js';
+export { apiConfig, modelDefaults, runDefaults, postProcessingConfig, recoveryDefaults, stragglerDefaults, errorMessages } from './config/defaults.js';
 export { createContext } from './config/context.js';
 
 // Models
@@ -77,6 +78,7 @@ export {
   applyFiltering,
   calculateSimilarity,
   readChoice,
+  normalizeAnswer,
 } from './postProcessing/index.js';
 
 // Core
@@ -86,7 +88,22 @@ export {
   createLimiter,
   FlareBudgetError,
   FlareStrictError,
+  FlareReferenceError,
+  planFlareDocument,
+  executeFlareDocument,
+  createMemoryCache,
 } from './core/index.js';
+export type {
+  FlareReferenceErrorCode,
+  PlannedCommand,
+  DocumentCommandResult,
+  FlareDocumentResult,
+  DocumentOptions,
+  AnswerCache,
+  CachedAnswer,
+  Escalation,
+} from './core/index.js';
+export type { Delta } from './models/recover.js';
 
 // Examples
-export { examples, type FlareExample } from './examples/index.js';
+export { examples, advancedExamples, type FlareExample } from './examples/index.js';

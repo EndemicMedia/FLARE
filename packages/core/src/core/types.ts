@@ -8,6 +8,7 @@ import type { Usage } from '../relay/chat.js';
 import type { RetryNotice } from '../relay/request.js';
 import type { CallEstimate } from './estimate.js';
 import type { Limiter } from './limiter.js';
+import type { AnswerCache } from './cache.js';
 import type { Attempt, CallAllowance, RecoveryNotice, RecoveryPolicy } from '../models/recover.js';
 
 export interface RunOptions {
@@ -21,14 +22,35 @@ export interface RunOptions {
   limiter?: Limiter;
   /** How an unusable answer is recovered from; see `recoveryDefaults`. */
   recovery?: RecoveryPolicy;
+  /**
+   * When a `vote`, `sum` or `exp` goes on without the slowest models: by default
+   * once most have answered, after a grace period. `false` waits for all.
+   */
+  stragglers?: false | { quorum?: number; graceMs?: number };
+  /**
+   * How many models a `majority` is counted against, when the run holds fewer
+   * than were asked (the answers so far, say). Default: the models of the command.
+   */
+  majorityAsked?: number;
   /** Extra calls recovery may make, shared between runs; `maxCalls` applies as well. */
   callAllowance?: CallAllowance;
+  /** Values of `{$name}`; model output is inserted as plain text. */
+  variables?: Readonly<Record<string, string>>;
+  /** Opt-in: reuse candidate answers for the same model, prompt and settings. */
+  cache?: AnswerCache;
   /** Progress. Exceptions from it are ignored. */
   onEvent?: (event: FlareEvent) => void;
 }
 
 export type FlareDiagnosticCode =
   | 'model_failed'
+  | 'model_not_needed'
+  | 'answers_cached'
+  | 'escalated'
+  | 'check_failed'
+  | 'not_escalated'
+  | 'model_dropped'
+  | 'model_substituted'
   | 'answer_truncated'
   | 'recovered'
   | 'operation_fallback'
@@ -50,8 +72,9 @@ export interface FlareDiagnostic {
 
 /** One model call, in the order the calls started. */
 export interface TraceEntry {
-  kind: 'model' | 'operation';
-  /** Position among the models, or among the operations. */
+  /** `first` and `check` are the escalation stage. */
+  kind: 'model' | 'operation' | 'first' | 'check';
+  /** Position among the models of its list, or among the operations. */
   index: number;
   operation?: PostProcessingCommand;
   /** The model asked. */
@@ -76,8 +99,25 @@ export interface RunUsage {
   completionTokens: number;
 }
 
+/** What `first:` did before the listed models. */
+export interface Escalation {
+  /** Whether the listed models were asked. */
+  escalated: boolean;
+  /**
+   * `agreed` and `passed` keep the first answer; `disagreed`, `rejected` (by
+   * `check:`) and `failed` (a call gave nothing usable) ask the listed models.
+   */
+  reason: 'agreed' | 'passed' | 'disagreed' | 'rejected' | 'failed';
+  /** Why the verdict of `check:` could not be used, when that is what `failed`. */
+  checkError?: string;
+  /** The answers of `first:`, in order. */
+  responses: ModelQueryResult[];
+}
+
 export interface FlareExecutionResult {
   result: string;
+  /** Only for a command with `first:`. */
+  escalation?: Escalation;
   /** One entry per requested model, in command order, answered or failed. */
   modelResponses: ModelQueryResult[];
   /** One entry per post-processing operation, in the order they ran. */
@@ -92,6 +132,13 @@ export type FlareEvent =
   | { type: 'run-start'; estimate: CallEstimate }
   | { type: 'model-start'; index: number; model: string }
   | { type: 'model-end'; index: number; model: string; response: ModelQueryResult }
+  /**
+   * A piece of text as it arrives. `stream` names one HTTP answer: recovery may
+   * have several for a call, also at once; show one and drop the others. The text
+   * of the result is that of `model-end` or `operation-end`, not these pieces.
+   */
+  | { type: 'delta'; kind: TraceEntry['kind']; index: number; model: string; asked: string; stream: string; text: string }
+  | { type: 'escalation'; escalation: Escalation }
   | { type: 'operation-start'; index: number; operation: PostProcessingCommand; model: string }
   | { type: 'operation-end'; index: number; operation: PostProcessingCommand; report: OperationReport }
   /** A call was refused or failed and waits `delayMs` before it is sent again. */

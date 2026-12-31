@@ -38,7 +38,7 @@ describe('FLARE 2.0 API (in process, mock relay)', () => {
       const res = await run({ command: '{ flare model:a,b vote `Q` }' });
       expect(res.status).to.equal(200);
       expect(res.data).to.include({ success: true, result: 'answer from b', status: 'ok' });
-      expect(res.data.operations[0].choice).to.deep.equal({ candidate: 1, modelIndex: 1, model: 'b' });
+      expect(res.data.operations[0].choice).to.deep.equal({ candidate: 1, modelIndex: 1, model: 'b', answeredBy: 'b' });
       expect(res.data.diagnostics).to.deep.equal([]);
       expect(res.data.trace.map((t) => [t.kind, t.model, t.ok])).to.deep.equal(
         [['model', 'a', true], ['model', 'b', true], ['operation', 'a', true]]
@@ -134,7 +134,7 @@ describe('FLARE 2.0 API (in process, mock relay)', () => {
       expect(res.status).to.equal(200);
       expect(res.headers['content-type']).to.include('text/event-stream');
       const list = events(res.data);
-      const names = list.map(([name]) => name);
+      const names = list.map(([name]) => name).filter((name) => name !== 'delta');
       expect(names[0]).to.equal('run-start');
       expect(list[0][1].estimate).to.deep.equal({ models: 2, operations: 1, total: 3 });
       expect(names.filter((n) => n === 'model-end')).to.have.lengthOf(2);
@@ -155,6 +155,29 @@ describe('FLARE 2.0 API (in process, mock relay)', () => {
       expect(res.status).to.equal(400);
       expect(res.headers['content-type']).to.include('application/json');
       expect(res.data.code).to.equal('budget_exceeded');
+    });
+  });
+
+  describe('variables', () => {
+    it('passes a result on to the command that names it', async () => {
+      const res = await post('/process-text', { text: '{ flare model:b `Use {$a}` } | { flare let:a model:a `Q` }' });
+      expect(res.status).to.equal(200);
+      expect(res.data.processedText).to.equal('answer from b | answer from a');
+      expect(res.data.commands[1]).to.include({ name: 'a', success: true });
+      expect(app.calls).to.have.lengthOf(2);
+    });
+
+    it('reports a cycle and runs nothing of it', async () => {
+      const res = await post('/process-text', { text: '{ flare let:a `{$a}` }' });
+      expect(res.status).to.equal(400);
+      expect(res.data.code).to.equal('cyclic_reference');
+      expect(app.calls).to.be.empty;
+    });
+
+    it('refuses a single command with a reference, also when asked to stream', async () => {
+      const res = await run({ command: '{ flare `{$a}` }', stream: true });
+      expect(res.status).to.equal(400);
+      expect(res.data.code).to.equal('unknown_reference');
     });
   });
 
@@ -318,5 +341,57 @@ describe('model lists when the relay fails', () => {
     expect(failed.headers['retry-after']).to.equal('3');
     fail = false;
     expect((await app.http.get('/models')).status).to.equal(200);
+  });
+});
+
+describe('FLARE 2.0 API run settings (in process, mock relay)', () => {
+  let app;
+  beforeEach(async () => { app = await startApp(reply, lists); });
+  afterEach(() => app.close());
+  const run = (body) => app.http.post('/process-flare', body);
+
+  it('takes values of {$name} from variables', async () => {
+    const command = '{ flare model:a `say {$word}` }';
+    const res = await run({ command, variables: { word: 'hi' } });
+    expect(res.status).to.equal(200);
+    expect(app.calls[0].body.messages.at(-1).content).to.equal('say hi');
+    const missing = await run({ command });
+    expect(missing.data.code).to.equal('unknown_reference');
+    expect((await run({ command, variables: { word: 1 } })).data.code).to.equal('invalid_request');
+    expect(app.calls).to.have.length(1);
+  });
+
+  it('reuses answers only for requests that ask for the cache', async () => {
+    const body = { command: '{ flare model:a `Q` }' };
+    await run(body);
+    await run({ ...body, options: { cache: true } });
+    const again = await run({ ...body, options: { cache: true } });
+    expect(app.calls).to.have.length(2);
+    expect(again.data.diagnostics[0].code).to.equal('answers_cached');
+    await app.http.post('/process-text', { text: body.command, options: { cache: true } });
+    expect(app.calls).to.have.length(2);
+  });
+
+  it('accepts stragglers and refuses a bad value', async () => {
+    const command = '{ flare model:a `Q` }';
+    for (const stragglers of [false, { quorum: 1, graceMs: 0 }]) {
+      expect((await run({ command, options: { stragglers } })).status).to.equal(200);
+    }
+    for (const options of [{ stragglers: true }, { stragglers: { quorum: 0 } }, { stragglers: { other: 1 } }, { cache: 1 }]) {
+      expect((await run({ command, options })).data.code, JSON.stringify(options)).to.equal('invalid_options');
+    }
+  });
+
+  it('can be told to wait for a slow model', async () => {
+    const slow = await startApp(async (body) => {
+      if (body.model === 'c') await new Promise((resolve) => setTimeout(resolve, 60));
+      return `from ${body.model}`;
+    }, lists);
+    const command = '{ flare model:a,b,c sum:j `Q` }';
+    const hurried = await slow.http.post('/process-flare', { command, options: { stragglers: { graceMs: 0 } } });
+    const patient = await slow.http.post('/process-flare', { command, options: { stragglers: false } });
+    await slow.close();
+    expect(hurried.data.diagnostics.map((d) => d.code)).to.include('model_dropped');
+    expect(patient.data.status).to.equal('ok');
   });
 });

@@ -1,5 +1,5 @@
 /** The most model calls a run can make, known before any request. */
-import { estimateCalls, findFlareCommands } from '@flare/core';
+import { estimateCalls, findFlareCommands, recoveryDefaults, runDefaults } from '@flare/core';
 import type { FlareNode } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
 import { compileGraphToFlare } from './graphToFlare';
@@ -12,6 +12,21 @@ export interface RunEstimate {
   largest: number;
   commands: number;
   images: number;
+  /** Per command, what bounds the calls once unusable answers are asked again. */
+  bounds: { calls: number; operations: number }[];
+}
+
+/** Most model calls of several commands run together. */
+export const documentLimit = (maxCalls: number) => Math.max(runDefaults.maxDocumentCalls, maxCalls);
+
+/** The most calls the run can make, retries of unusable answers included. */
+export function callCeiling({ bounds }: RunEstimate, maxCalls: number): number {
+  // A judge may be asked more than once, so only the limit bounds a command with operations.
+  const each = bounds.map(({ calls, operations }) =>
+    operations ? maxCalls : Math.min(maxCalls, calls * recoveryDefaults.maxAttempts)
+  );
+  const sum = each.reduce((a, b) => a + b, 0);
+  return bounds.length > 1 ? Math.min(sum, documentLimit(maxCalls)) : sum;
 }
 
 /** Null when the graph, or the typed command not yet applied, cannot run. */
@@ -30,8 +45,10 @@ export function estimateRun(nodes: FlareNode[], edges: FlareEdge[], draft: strin
       texts = compiled.workflows.map((w) => w.text);
     }
     if (texts.length === 0 && images === 0) return null;
-    const totals = texts.map((text) => estimateCalls(text).total);
+    const estimates = texts.map((text) => estimateCalls(text));
+    const totals = estimates.map((e) => e.total);
     return {
+      bounds: estimates.map((e) => ({ calls: e.total, operations: e.operations })),
       calls: totals.reduce((sum, n) => sum + n, 0),
       largest: Math.max(0, ...totals),
       commands: totals.length,

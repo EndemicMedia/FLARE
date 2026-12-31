@@ -9,7 +9,7 @@ const RUNTIME_DATA = ['status', 'error', 'result', 'results', 'inputs', 'imageUr
 const NODE_TYPES = ['textInput', 'modelQuery', 'parameter', 'postProcessing', 'output', 'imageGeneration'];
 /** Node types of earlier versions that are no longer offered. */
 const REMOVED_TYPES = ['flareCommand'];
-const OPERATIONS = ['sum', 'vote', 'comb', 'diff', 'exp', 'filter'];
+const OPERATIONS = ['sum', 'vote', 'comb', 'diff', 'exp', 'filter', 'majority'];
 
 export function stripRuntimeState(nodes: FlareNode[]): FlareNode[] {
   return nodes.map((node) => {
@@ -45,6 +45,10 @@ function checkNode(node: unknown): FlareNode {
     optional(data.maxTokens, 'number') &&
     optional(data.system, 'string') &&
     optional(data.strict, 'boolean') &&
+    optional(data.exact, 'boolean') &&
+    optional(data.name, 'string') &&
+    optional(data.check, 'string') &&
+    (data.first === undefined || (Array.isArray(data.first) && data.first.every((m) => typeof m === 'string'))) &&
     optional(data.count, 'number') &&
     (data.params === undefined || (isObject(data.params) && Object.values(data.params).every(isScalar))) &&
     (data.models === undefined || (Array.isArray(data.models) && data.models.every((m) => typeof m === 'string'))) &&

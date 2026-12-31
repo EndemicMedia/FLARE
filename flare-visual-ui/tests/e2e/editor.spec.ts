@@ -93,8 +93,8 @@ test.describe('editing', () => {
       )
     );
     const a = node(page, 'a');
-    await expect(a.locator('.operation-chip')).toHaveCount(6);
-    for (const name of ['Summarize', 'Combine', 'Difference', 'Expand', 'Filter', 'Vote']) {
+    await expect(a.locator('.operation-chip')).toHaveCount(7);
+    for (const name of ['Summarize', 'Majority', 'Combine', 'Difference', 'Expand', 'Filter', 'Vote']) {
       await a.locator('.operation-chip', { hasText: name }).click();
       await expect(a.locator('.operation-chip.selected')).toHaveCount(1);
       await expect(a.locator('.operation-chip.selected')).toContainText(name);

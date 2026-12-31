@@ -155,7 +155,7 @@ describe('executeFlareCommand (integration)', () => {
     expect(voted.operations).toEqual([
       {
         operation: 'vote', outcome: 'applied', model: 'judge', answeredBy: 'judge@host', usage: { total_tokens: 7 },
-        choice: { candidate: 1, modelIndex: 1, model: 'b' },
+        choice: { candidate: 1, modelIndex: 1, model: 'b', answeredBy: 'b@host' },
       },
     ]);
   });

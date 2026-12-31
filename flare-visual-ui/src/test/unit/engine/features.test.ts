@@ -64,7 +64,7 @@ describe('a run with 2.0 settings', () => {
       ['a', 'served-model', false, 10],
       ['b', 'served-model', true, 10],
     ]);
-    expect(details.steps[0]).toMatchObject({ operation: 'vote', outcome: 'applied', model: 'judge', chosen: 2, chosenModel: 'b' });
+    expect(details.steps[0]).toMatchObject({ operation: 'vote', outcome: 'applied', model: 'judge', chosen: 2, chosenModel: 'served-model' });
     expect(details.models.every((m) => typeof m.durationMs === 'number')).toBe(true);
     expect(node('f-0-post-0').report).toMatchObject([{ chosen: 2 }]);
     expect(node('f-0-model-1').report).toMatchObject([{ winner: true, answeredBy: 'served-model' }]);
@@ -97,7 +97,7 @@ describe('a run with 2.0 settings', () => {
     load('{ flare model:a,b vote `Q` }');
     const release: (() => void)[] = [];
     const { client } = mockHttp(
-      (call) => new Promise((resolve) => release.push(() => resolve(chatAnswer(isJudge(call) ? '1' : 'ok'))))
+      (call) => new Promise((resolve) => release.push(() => resolve(chatAnswer(isJudge(call) ? '1' : `ok ${call.body!.model}`))))
     );
     const done = runWorkflow({ httpClient: client });
     await expect.poll(() => release.length).toBe(2);
@@ -106,7 +106,7 @@ describe('a run with 2.0 settings', () => {
 
     release[0]();
     await expect.poll(() => node('f-0-model-0').status).toBe('completed');
-    expect(node('f-0-model-0').result).toBe('ok');
+    expect(node('f-0-model-0').result).toBe('ok a');
     expect(node('f-0-model-1').status).toBe('loading');
     expect(state().runProgress).toEqual({ done: 1, total: 3 });
 
@@ -166,7 +166,7 @@ describe('estimate beside Run', () => {
   };
 
   it('counts the most calls, all together and per command', () => {
-    expect(of('{ flare model:a,b,c vote exp `Q` }\n{ flare model:a `R` }')).toEqual({
+    expect(of('{ flare model:a,b,c vote exp `Q` }\n{ flare model:a `R` }')).toMatchObject({
       calls: 6,
       largest: 5,
       commands: 2,

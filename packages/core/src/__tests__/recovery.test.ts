@@ -66,13 +66,14 @@ describe('recovery', () => {
     const { context, calls, timeouts, asked } = relay((_b, n) => (n < 3 ? empty() : ok('there', 'stop', 'other')));
     const run = await executeFlareCommand('{ flare model:a max:5 `Q` }', context, { onEvent: (e) => events.push(e) });
     expect(asked()).toEqual(['a', 'a', 'auto:fast']);
-    expect(calls.map((c) => c.max_tokens)).toEqual([5, 16000, 16000]);
+    // `max:` is a ceiling: no ask gets more room.
+    expect(calls.map((c) => c.max_tokens)).toEqual([5, 5, 5]);
     expect(timeouts[1]).toBeGreaterThan(timeouts[0]);
     expect(run.result).toBe('there');
-    expect(run.status).toBe('ok');
-    expect(run.modelResponses[0]).toMatchObject({ answeredBy: 'other', recovery: [{ ok: false }, { ok: false }, { ok: true }] });
+    expect(run.status).toBe('degraded');
+    expect(run.modelResponses[0]).toMatchObject({ answeredBy: 'other', substitute: 'auto:fast', recovery: [{ ok: false }, { ok: false }, { ok: true }] });
     expect(run.usage).toMatchObject({ calls: 3, tokens: 9 });
-    expect(run.diagnostics).toEqual([expect.objectContaining({ code: 'recovered', severity: 'info' })]);
+    expect(run.diagnostics).toEqual([expect.objectContaining({ code: 'model_substituted', severity: 'warning' })]);
     expect(events.filter((e) => e.type === 'recovery')).toMatchObject([{ next: 'a' }, { next: 'auto:fast' }]);
   });
 
@@ -123,10 +124,10 @@ describe('recovery', () => {
 
   it('asks for the whole of a cut-off answer', async () => {
     const { context, calls } = relay((_b, n) => (n === 1 ? ok('half', 'length') : ok('half and the rest')));
-    const run = await executeFlareCommand('{ flare model:a max:5 `Q` }', context);
+    const run = await executeFlareCommand('{ flare model:a `Q` }', context);
     expect(run.result).toBe('half and the rest');
     expect(run.status).toBe('ok');
-    expect(calls.map((c) => [c.model, c.max_tokens])).toEqual([['a', 5], ['a', 16000]]);
+    expect(calls.map((c) => [c.model, c.max_tokens])).toEqual([['a', undefined], ['a', 16000]]);
   });
 
   it('keeps the longest answer when all are cut off', async () => {
@@ -178,17 +179,19 @@ describe('recovery', () => {
   it('recovers operations, also under strict', async () => {
     const { context } = relay((b) => (b.model === 'j' ? empty() : ok(isJudge(b) ? '2' : `from ${b.model}`)));
     const run = await executeFlareCommand('{ flare model:a,b strict vote:j `Q` }', context);
+    expect(run.status).toBe('degraded'); // another judge than `j`
     expect(run.result).toBe('from b');
     expect(run.operations[0]).toMatchObject({ outcome: 'applied', model: 'j', recovery: expect.any(Array) });
-    expect(run.diagnostics).toEqual([expect.objectContaining({ code: 'recovered', operationIndex: 0 })]);
+    expect(run.diagnostics).toEqual([expect.objectContaining({ code: 'model_substituted', operationIndex: 0 })]);
   });
 
   it('asks another judge when a reply names no answer', async () => {
     const { context } = relay((b) => (isJudge(b) ? ok(b.model === 'a' ? 'Both are good.' : '2') : ok(`from ${b.model}`)));
     const run = await executeFlareCommand('{ flare model:a,b vote `Q` }', context);
     expect(run.result).toBe('from b');
-    expect(run.status).toBe('ok');
+    expect(run.status).toBe('degraded');
     expect(run.operations[0]).toMatchObject({
+      substitute: 'auto:fast',
       outcome: 'applied',
       recovery: [{ model: 'a', errorCode: 'vote_unreadable' }, { model: 'auto:fast', ok: true }],
     });
@@ -196,7 +199,7 @@ describe('recovery', () => {
   });
 
   it('fails a strict vote only when no judge names an answer', async () => {
-    const { context } = relay((b) => ok(isJudge(b) ? 'unsure' : 'x'));
+    const { context } = relay((b) => ok(isJudge(b) ? 'unsure' : `from ${b.model}`));
     const failure = await executeFlareCommand('{ flare model:a,b strict vote `Q` }', context).catch((e) => e);
     expect(failure).toBeInstanceOf(FlareStrictError);
     expect(failure.report.recovery).toHaveLength(recoveryDefaults.maxJudges);
@@ -211,7 +214,7 @@ describe('recovery', () => {
   });
 
   it('asks no other judge beyond the call limit', async () => {
-    const { context, calls } = relay((b) => ok(isJudge(b) ? 'unsure' : 'x'), { maxCalls: 3 });
+    const { context, calls } = relay((b) => ok(isJudge(b) ? 'unsure' : `from ${b.model}`), { maxCalls: 3 });
     await executeFlareCommand('{ flare model:a,b vote `Q` }', context);
     expect(calls).toHaveLength(3);
   });
@@ -247,7 +250,7 @@ describe('recovery', () => {
     [401, 'invalid_api_key'],
     [429, 'daily_cap_exceeded'],
   ])('asks no further judge after %i %s, and reports it', async (status, code) => {
-    const { context, calls } = relay((b) => (!isJudge(b) ? ok('x') : b.model === 'a' ? ok('unsure') : error(status, code)));
+    const { context, calls } = relay((b) => (!isJudge(b) ? ok(`from ${b.model}`) : b.model === 'a' ? ok('unsure') : error(status, code)));
     const run = await executeFlareCommand('{ flare model:a,b vote `Q` }', context);
     expect(calls.filter(isJudge)).toHaveLength(2);
     expect(run.operations[0]).toMatchObject({ outcome: 'fallback', errorCode: code, status });
@@ -278,15 +281,17 @@ describe('recovery', () => {
     expect((await executeFlareCommand('{ flare model:a `Q` }', context)).result).toBe('fine');
   });
 
-  it('says when max: was exceeded', async () => {
-    const { context } = relay((_b, n) => (n === 1 ? ok('half', 'length') : ok('whole')));
+  it('asks for no more than max:, and keeps the cut-off answer', async () => {
+    const { context, calls } = relay(() => ok('half', 'length'));
     const run = await executeFlareCommand('{ flare model:a max:5 `Q` }', context);
-    expect(run.diagnostics[0].message).toContain('raised from 5 to 16000');
+    expect(calls).toHaveLength(1);
+    expect(run.result).toBe('half');
+    expect(run.status).toBe('degraded');
   });
 
   it('reports the tokens of every judge and one start per step', async () => {
     const events: FlareEvent[] = [];
-    const { context } = relay((b) => ok(isJudge(b) ? (b.model === 'a' ? 'unsure' : '2') : 'x'));
+    const { context } = relay((b) => ok(isJudge(b) ? (b.model === 'a' ? 'unsure' : '2') : `from ${b.model}`));
     const run = await executeFlareCommand('{ flare model:a,b vote `Q` }', context, { onEvent: (e) => events.push(e) });
     expect(run.operations[0].usage?.total_tokens).toBe(6);
     expect(events.filter((e) => e.type === 'operation-start')).toHaveLength(1);

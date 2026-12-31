@@ -23,8 +23,10 @@ import { postProcessingConfig, recoveryDefaults } from '../config/defaults.js';
 import { FlareStrictError } from '../core/errors.js';
 import type { ModelQueryResult } from '../models/queryMultiple.js';
 import { readChoice } from './vote.js';
+import { majorityOf, tally } from './majority.js';
 
 export { readChoice } from './vote.js';
+export { normalizeAnswer, tally, majorityOf } from './majority.js';
 
 export type PostProcessingContext = Partial<ParsedFlareCommand>;
 
@@ -39,7 +41,10 @@ export interface VoteChoice {
   candidate: number;
   /** Position in the model list, when the candidate is a model's own answer. */
   modelIndex?: number;
+  /** The model listed there. */
   model?: string;
+  /** The model that wrote the answer. */
+  answeredBy?: string;
 }
 
 /** An answer `filter` removed. */
@@ -63,6 +68,12 @@ export interface OperationReport {
   model?: string;
   /** The model that answered. */
   answeredBy?: string;
+  /** The other model asked in place of `model`. */
+  substitute?: string;
+  /** Why a `vote` was skipped although there were several answers; `not_needed` after `first:`. */
+  reason?: 'identical' | 'not_needed';
+  /** For `majority`: how many gave the answer, of how many asked, and how many were needed. */
+  votes?: { count: number; of: number; needed: number };
   usage?: Usage;
   /** Set to `length` when the operation's answer was cut off. */
   finishReason?: string;
@@ -104,7 +115,7 @@ function fallBack(run: Run, report: OperationReport): void {
   finish(run, report);
   if (!run.command.strict) return;
   throw new FlareStrictError(report, {
-    message: `Strict mode: ${report.operation} failed (model ${report.model}): ${report.error}`,
+    message: `Strict mode: ${report.operation} failed${report.model ? ` (model ${report.model})` : ''}: ${report.error}`,
     code: report.errorCode ?? 'operation_failed',
     status: report.status,
     model: report.model,
@@ -148,6 +159,7 @@ function applied(operation: PostProcessingCommand, model: string | undefined, an
     outcome: 'applied',
     model,
     answeredBy: answer.model,
+    ...(answer.substitute ? { substitute: answer.substitute } : {}),
     ...(usage ? { usage } : {}),
     ...(answer.finishReason === 'length' ? { finishReason: answer.finishReason } : {}),
     ...(answer.recovery ? { recovery: answer.recovery } : {}),
@@ -174,7 +186,7 @@ async function rewrite(
 ): Promise<string> {
   const modelName = operationModel(operation, run);
   const { system, maxTokens } = run.command;
-  const answer = await callOperation(operation, { modelName, temp, prompt, system, maxTokens }, run);
+  const answer = await callOperation(operation, { modelName, temp, prompt, system, maxTokens, leaveTime: true }, run);
   if (!answer) return fallback;
   finish(run, applied(operation, modelName, answer));
   return answer.content;
@@ -184,6 +196,7 @@ interface Candidate {
   text: string;
   modelIndex?: number;
   model?: string;
+  answeredBy?: string;
 }
 
 async function vote(candidates: Candidate[], run: Run): Promise<Candidate> {
@@ -192,6 +205,19 @@ async function vote(candidates: Candidate[], run: Run): Promise<Candidate> {
     return candidates[0];
   }
   const texts = candidates.map((c) => c.text);
+  const choose = (index: number): VoteChoice => {
+    const { modelIndex, model, answeredBy } = candidates[index];
+    return {
+      candidate: index,
+      ...(modelIndex === undefined ? {} : { modelIndex, model }),
+      ...(answeredBy ? { answeredBy } : {}),
+    };
+  };
+  // Nothing to choose between: no judge is paid for.
+  if (texts.every((text) => text.trim() === texts[0].trim())) {
+    finish(run, { operation: 'vote', outcome: 'skipped', reason: 'identical', choice: choose(0) });
+    return candidates[0];
+  }
   const { system } = run.command;
   const prompt =
     postProcessingConfig.voting.prompt +
@@ -199,13 +225,10 @@ async function vote(candidates: Candidate[], run: Run): Promise<Candidate> {
     (system ? `The answers had to follow these instructions:\n${system}\n\n` : '') +
     `Responses:\n${numbered(texts)}`;
   const modelName = operationModel('vote', run);
-  const choose = (index: number): VoteChoice => {
-    const { modelIndex, model } = candidates[index];
-    return { candidate: index, ...(modelIndex === undefined ? {} : { modelIndex, model }) };
-  };
   // No `system` or `max`: the judge's reply is a number, not part of the result.
   const request = {
     modelName,
+    leaveTime: true,
     temp: postProcessingConfig.voting.temperature,
     prompt,
     // A cut-off reply that names an answer is enough.
@@ -245,12 +268,16 @@ async function judge(first: RecoveredResult, request: ModelQueryOptions, texts: 
   const enabled = attemptsAllowed(run.context) > 1;
   const deadline = recoveryDeadline(run.context);
   let stopped: FlareApiError | undefined;
-  const judges = enabled ? fallbacks.filter((m) => m !== request.modelName).slice(0, recoveryDefaults.maxJudges - 1) : [];
+  const bad = run.context.recoveryRun?.health.bad;
+  const judges = enabled
+    ? fallbacks.filter((m) => m !== request.modelName && !bad?.has(m)).slice(0, recoveryDefaults.maxJudges - 1)
+    : [];
   const asks: Attempt[] = [];
   const record = (model: string, answer: RecoveredResult, picked: number | null) => {
     const own = answer.recovery ?? [{ model, answeredBy: answer.model, ok: true, usage: answer.usage }];
     const unread = picked === null ? { errorCode: 'vote_unreadable' } : {};
-    asks.push(...own.slice(0, -1), { ...own[own.length - 1], ...unread });
+    const won = own.map((a) => a.ok).lastIndexOf(true);
+    asks.push(...own.map((a, i) => (i === won ? { ...a, ...unread } : a)));
   };
 
   let answer = first;
@@ -261,7 +288,9 @@ async function judge(first: RecoveredResult, request: ModelQueryOptions, texts: 
     throwIfAborted(run.context);
     if (Date.now() >= deadline || run.context.recoveryRun?.allowance.take() === false) break;
     try {
-      const next = await ask('vote', { ...request, modelName, extra: true }, run);
+      const next = await ask('vote', { ...request, modelName, extra: true, leaveTime: false }, run);
+      // Another judge than the one asked for.
+      next.substitute ??= modelName;
       answer = next;
       picked = readChoice(next.content, texts);
       record(modelName, next, picked);
@@ -363,6 +392,39 @@ export async function applyExpansion(
   return expand(responses, { context, command: parsedCommand, report, index: 0 });
 }
 
+/**
+ * The answer most models gave, when more than half of those asked gave it.
+ * No model is called. Otherwise the first of the most frequent answers stands,
+ * as a fallback.
+ */
+function majority(candidates: Candidate[], asked: number, run: Run): Candidate {
+  // One answer of one model, or what an earlier operation left: nothing to count.
+  if (candidates.length === 1 && (asked === 1 || candidates[0].modelIndex === undefined)) {
+    finish(run, { operation: 'majority', outcome: 'skipped' });
+    return candidates[0];
+  }
+  const { index, count } = tally(candidates.map((c) => c.text));
+  const of = candidates[0].modelIndex === undefined ? candidates.length : asked;
+  const needed = majorityOf(of);
+  const { modelIndex, model, answeredBy } = candidates[index];
+  const report: OperationReport = {
+    operation: 'majority',
+    outcome: 'applied',
+    votes: { count, of, needed },
+    choice: {
+      candidate: index,
+      ...(modelIndex === undefined ? {} : { modelIndex, model }),
+      ...(answeredBy ? { answeredBy } : {}),
+    },
+  };
+  if (count >= needed) finish(run, report);
+  else {
+    const error = `No majority: the most frequent answer was given ${count} of ${of} times, ${needed} are needed`;
+    fallBack(run, { ...report, outcome: 'fallback', error, errorCode: 'no_majority', status: 200 });
+  }
+  return candidates[index];
+}
+
 const words = (text: string) => new Set(text.toLowerCase().split(/\s+/));
 
 function jaccard(a: Set<string>, b: Set<string>): number {
@@ -435,7 +497,9 @@ export async function applyPostProcessing(
 
   let candidates: Candidate[] = modelResults.flatMap((r, modelIndex): Candidate[] => {
     if (typeof r === 'string') return [{ text: r }];
-    return r.success && r.response !== undefined ? [{ text: r.response, modelIndex, model: r.model }] : [];
+    return r.success && r.response !== undefined
+      ? [{ text: r.response, modelIndex, model: r.model, answeredBy: r.answeredBy }]
+      : [];
   });
   if (candidates.length === 0) {
     throw new Error('No successful model results to post-process');
@@ -472,6 +536,9 @@ export async function applyPostProcessing(
         break;
       case 'filter':
         candidates = filter(candidates, run);
+        break;
+      case 'majority':
+        candidates = [majority(candidates, context.majorityAsked ?? modelResults.length, run)];
         break;
     }
   }

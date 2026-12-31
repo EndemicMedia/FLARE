@@ -228,6 +228,112 @@
         "prompt": "Überblick über 量子 🚀"
       },
       "calls": 1
+    },
+    {
+      "name": "majority calls no judge",
+      "source": "{ flare model:a,b,c majority `Yes or no?` }",
+      "spec": {
+        "model": [
+          "a",
+          "b",
+          "c"
+        ],
+        "strict": false,
+        "operations": [
+          {
+            "name": "majority"
+          }
+        ],
+        "prompt": "Yes or no?"
+      },
+      "calls": 3
+    },
+    {
+      "name": "a named result",
+      "source": "{ flare let:facts `List facts` }",
+      "spec": {
+        "name": "facts",
+        "model": [
+          "auto"
+        ],
+        "strict": false,
+        "operations": [],
+        "prompt": "List facts"
+      },
+      "calls": 1
+    },
+    {
+      "name": "references in prompt and system",
+      "source": "{ flare system:`{$tone}` `Use {$facts}, not \\{$facts}` }",
+      "spec": {
+        "system": "{$tone}",
+        "refs": [
+          {
+            "name": "tone",
+            "in": "system",
+            "start": 0,
+            "end": 7
+          },
+          {
+            "name": "facts",
+            "in": "prompt",
+            "start": 4,
+            "end": 12
+          }
+        ],
+        "model": [
+          "auto"
+        ],
+        "strict": false,
+        "operations": [],
+        "prompt": "Use {$facts}, not {$facts}"
+      },
+      "calls": 1
+    },
+    {
+      "name": "escalate on disagreement",
+      "source": "{ flare first:x,y model:a,b vote `Q` }",
+      "spec": {
+        "first": [
+          "x",
+          "y"
+        ],
+        "model": [
+          "a",
+          "b"
+        ],
+        "strict": false,
+        "operations": [
+          {
+            "name": "vote"
+          }
+        ],
+        "prompt": "Q"
+      },
+      "calls": 5
+    },
+    {
+      "name": "escalate on a check",
+      "source": "{ flare first:x check:j model:a,b,c sum `Q` }",
+      "spec": {
+        "first": [
+          "x"
+        ],
+        "check": "j",
+        "model": [
+          "a",
+          "b",
+          "c"
+        ],
+        "strict": false,
+        "operations": [
+          {
+            "name": "sum"
+          }
+        ],
+        "prompt": "Q"
+      },
+      "calls": 6
     }
   ],
   "invalid": [
@@ -305,16 +411,6 @@
       "name": "nested in system",
       "source": "{ flare system:`{ flare x` `y` }",
       "code": "nested_command"
-    },
-    {
-      "name": "reference in prompt",
-      "source": "{ flare `use {$facts}` }",
-      "code": "reserved_reference"
-    },
-    {
-      "name": "reference in system",
-      "source": "{ flare system:`{$tone}` `x` }",
-      "code": "reserved_reference"
     },
     {
       "name": "unknown keyword",
@@ -441,12 +537,76 @@
       "source": "{ flare system:`x` }",
       "code": "missing_prompt"
     },
-    {"name": "whitespace only", "source": "   ", "code": "empty_input"},
-    {"name": "two models on an operation", "source": "{ flare model:a,b vote:x,y `q` }", "code": "invalid_model"},
-    {"name": "two ids on a bare operation", "source": "{ flare vote:a,b `q` }", "code": "invalid_model"},
-    {"name": "nested in an unclosed prompt", "source": "{ flare `{ flare `", "code": "nested_command"},
-    {"name": "nested between backticks", "source": "{ flare `a { flare `b` } c` }", "code": "nested_command"},
-    {"name": "nothing after the opening", "source": "{ flare ", "code": "missing_prompt"}
+    {
+      "name": "whitespace only",
+      "source": "   ",
+      "code": "empty_input"
+    },
+    {
+      "name": "two models on an operation",
+      "source": "{ flare model:a,b vote:x,y `q` }",
+      "code": "invalid_model"
+    },
+    {
+      "name": "two ids on a bare operation",
+      "source": "{ flare vote:a,b `q` }",
+      "code": "invalid_model"
+    },
+    {
+      "name": "nested in an unclosed prompt",
+      "source": "{ flare `{ flare `",
+      "code": "nested_command"
+    },
+    {
+      "name": "nested between backticks",
+      "source": "{ flare `a { flare `b` } c` }",
+      "code": "nested_command"
+    },
+    {
+      "name": "nothing after the opening",
+      "source": "{ flare ",
+      "code": "missing_prompt"
+    },
+    {
+      "name": "majority takes no model",
+      "source": "{ flare majority:a `x` }",
+      "code": "unexpected_value"
+    },
+    {
+      "name": "bad name",
+      "source": "{ flare let:1a `x` }",
+      "code": "invalid_name"
+    },
+    {
+      "name": "two names",
+      "source": "{ flare let:a let:b `x` }",
+      "code": "duplicate_parameter"
+    },
+    {
+      "name": "first alone",
+      "source": "{ flare first:a `x` }",
+      "code": "invalid_escalation"
+    },
+    {
+      "name": "three first models",
+      "source": "{ flare first:a,b,c `x` }",
+      "code": "invalid_escalation"
+    },
+    {
+      "name": "check without first",
+      "source": "{ flare check:a `x` }",
+      "code": "invalid_escalation"
+    },
+    {
+      "name": "check with two first models",
+      "source": "{ flare first:a,b check:j `x` }",
+      "code": "invalid_escalation"
+    },
+    {
+      "name": "two checkers",
+      "source": "{ flare first:a check:j,k `x` }",
+      "code": "invalid_model"
+    }
   ],
   "documents": [
     {
@@ -536,6 +696,71 @@
       "text": "{ flare model:a and { flare `y",
       "commands": []
     },
-    {"name": "an empty prompt is still a command", "text": "{ flare `` } { flare ` ` }", "commands": ["{ flare `` }", "{ flare ` ` }"]}
+    {
+      "name": "an empty prompt is still a command",
+      "text": "{ flare `` } { flare ` ` }",
+      "commands": [
+        "{ flare `` }",
+        "{ flare ` ` }"
+      ]
+    }
+  ],
+  "plans": [
+    {
+      "name": "a reference may come before its command",
+      "text": "{ flare `Use {$a}` } { flare let:a `x` }",
+      "errors": [
+        null,
+        null
+      ]
+    },
+    {
+      "name": "unknown name",
+      "text": "{ flare `Use {$nope}` } { flare `x` }",
+      "errors": [
+        "unknown_reference",
+        null
+      ]
+    },
+    {
+      "name": "own result",
+      "text": "{ flare let:a `{$a}` }",
+      "errors": [
+        "cyclic_reference"
+      ]
+    },
+    {
+      "name": "cycle, and one that uses it",
+      "text": "{ flare let:a `{$b}` } { flare let:b `{$a}` } { flare `{$a}` }",
+      "errors": [
+        "cyclic_reference",
+        "cyclic_reference",
+        "dependency_failed"
+      ]
+    },
+    {
+      "name": "duplicate name",
+      "text": "{ flare let:a `x` } { flare let:a `y` } { flare `{$a}` }",
+      "errors": [
+        "duplicate_name",
+        "duplicate_name",
+        "dependency_failed"
+      ]
+    },
+    {
+      "name": "a command that does not parse names nothing",
+      "text": "{ flare let:a temp:9 `x` } { flare `{$a}` }",
+      "errors": [
+        "temperature_out_of_range",
+        "unknown_reference"
+      ]
+    },
+    {
+      "name": "names in fenced code do not count",
+      "text": "```\n{ flare let:a `x` }\n```\n{ flare `{$a}` }",
+      "errors": [
+        "unknown_reference"
+      ]
+    }
   ]
 }

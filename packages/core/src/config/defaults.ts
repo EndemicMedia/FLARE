@@ -45,10 +45,24 @@ export const recoveryDefaults = {
   maxTokens: [16_000, 65_536] as readonly number[],
   /** Silence limit of every ask after the first. */
   timeoutMs: 300_000,
-  /** No ask after a call's first one starts or goes on this long after the run began. */
+  /** No ask starts or goes on this long after the run began. */
   maxDurationMs: 10 * 60_000,
+  /** Longest one ask may take in all, the first included. */
+  askTimeoutMs: 5 * 60_000,
+  /** Time kept for each operation that calls a model; in all at most half of `maxDurationMs`. */
+  operationReserveMs: 2 * 60_000,
   /** Judges `vote` may ask when a reply names no answer, the first included. */
   maxJudges: 3,
+} as const;
+
+/**
+ * When a `vote`, `sum` or `exp` stops waiting for the last models: once most have
+ * answered, the rest get half as long again as that took, within these bounds.
+ */
+export const stragglerDefaults = {
+  minGraceMs: 15_000,
+  maxGraceMs: 60_000,
+  graceRatio: 0.5,
 } as const;
 
 export const modelDefaults = {
@@ -58,6 +72,8 @@ export const modelDefaults = {
 /** Limits of one run, unless the caller sets others. */
 export const runDefaults = {
   maxCalls: 20,
+  /** Over all commands of one document. */
+  maxDocumentCalls: 60,
   concurrency: 4,
 } as const;
 
@@ -71,6 +87,10 @@ export const postProcessingConfig = {
     temperature: 0.5,
   },
   difference: { temperature: 0.5 },
+  check: {
+    prompt: `You are checking an answer. Reply with only YES if it is correct and complete, otherwise NO.\n\n`,
+    temperature: 0.3,
+  },
   expansion: { temperature: 0.7 },
   filter: { minLength: 20, maxSimilarity: 0.9 },
   combination: {

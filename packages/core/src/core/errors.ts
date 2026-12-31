@@ -20,6 +20,22 @@ export class FlareBudgetError extends Error {
   }
 }
 
+export type FlareReferenceErrorCode = 'unknown_reference' | 'cyclic_reference' | 'duplicate_name' | 'dependency_failed';
+
+/** A `{$name}` or `let:` that cannot be resolved. Thrown before the command's requests. */
+export class FlareReferenceError extends Error {
+  code: FlareReferenceErrorCode;
+  /** The name concerned. */
+  reference: string;
+
+  constructor(code: FlareReferenceErrorCode, reference: string, message: string) {
+    super(message);
+    this.name = 'FlareReferenceError';
+    this.code = code;
+    this.reference = reference;
+  }
+}
+
 /**
  * `strict` turned an operation fallback into an error. It is a FlareApiError
  * (same `name`), with the code of the underlying failure or `vote_unreadable`.

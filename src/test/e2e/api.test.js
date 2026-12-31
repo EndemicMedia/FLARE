@@ -15,7 +15,7 @@ describe('FLARE API (in process, mock relay)', () => {
   it('describes the API', async () => {
     const res = await app.http.get('/api/info');
     expect(res.data.name).to.equal('FLARE API');
-    expect(res.data.supportedCommands).to.have.members(['sum', 'vote', 'comb', 'diff', 'exp', 'filter']);
+    expect(res.data.supportedCommands).to.have.members(['sum', 'vote', 'comb', 'diff', 'exp', 'filter', 'majority']);
     expect(res.data.supportedModels).to.include('auto');
   });
 

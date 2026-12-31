@@ -4,7 +4,7 @@
  */
 import type { FlareContext } from '../config/context.js';
 import { modelDefaults, errorMessages } from '../config/defaults.js';
-import { chatWithRecovery, type RecoveredResult, type RecoveryNotice } from './recover.js';
+import { chatWithRecovery, type Attempt, type Delta, type RecoveredResult, type RecoveryNotice } from './recover.js';
 import { FlareApiError } from '../relay/errors.js';
 import type { RetryNotice } from '../relay/request.js';
 
@@ -17,10 +17,16 @@ export interface ModelQueryOptions {
   maxTokens?: number;
   onRetry?: (retry: RetryNotice) => void;
   onRecovery?: (notice: RecoveryNotice) => void;
+  /** Text as it arrives. */
+  onDelta?: (delta: Delta) => void;
   /** A cut-off answer this accepts is all that is needed. */
   accept?: (content: string) => boolean;
   /** An extra call, such as another judge: it retries less and is bound by the recovery time. */
   extra?: boolean;
+  /** Keep time for another ask: the first may use half of what is left. */
+  leaveTime?: boolean;
+  /** Filled with the asks as they start. */
+  log?: Attempt[];
 }
 
 export async function executeModelQuery(
@@ -57,7 +63,7 @@ export async function queryModel(
         temperature: opts.temp ?? modelDefaults.temperature,
         maxTokens: opts.maxTokens,
       },
-      { onRetry: opts.onRetry, onRecovery: opts.onRecovery, accept: opts.accept, extra: opts.extra }
+      { onRetry: opts.onRetry, onRecovery: opts.onRecovery, onDelta: opts.onDelta, accept: opts.accept, extra: opts.extra, leaveTime: opts.leaveTime, log: opts.log }
     );
   } catch (error: unknown) {
     if (error instanceof FlareApiError) {

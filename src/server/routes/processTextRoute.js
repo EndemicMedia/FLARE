@@ -5,6 +5,7 @@
 import { processFlareResponse } from '../../services/processFlareResponse.js';
 import { readRunOptions } from '../../services/readRunOptions.js';
 import { createRunLimiter } from '../../services/createRunLimiter.js';
+import { runSettings } from '../../services/runSettings.js';
 import { requestError } from '../../services/requestError.js';
 import { sumUsage } from '../../services/sumUsage.js';
 import { requestSignal } from '../requestSignal.js';
@@ -30,6 +31,7 @@ export function processTextRoute(context, config, services) {
         text,
         {
           ...context,
+          ...runSettings(limits, services),
           signal,
           maxCalls: limits.maxCalls,
           limiter: createRunLimiter(services.relayLimiter, limits.concurrency)

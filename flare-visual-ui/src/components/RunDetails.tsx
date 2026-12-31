@@ -9,7 +9,7 @@ export const StatusBadge = ({ status }: { status: Details['status'] }) => (
 );
 
 export function RunDetails({ details }: { details: Details }) {
-  const { status, calls, tokens, promptTokens, completionTokens, durationMs, models, steps, notes } = details;
+  const { status, calls, tokens, promptTokens, completionTokens, durationMs, models, first, steps, notes } = details;
   return (
     <details className="run-details nodrag">
       <summary>
@@ -19,6 +19,28 @@ export function RunDetails({ details }: { details: Details }) {
         </span>
       </summary>
       <div className="run-details-body selectable nowheel" tabIndex={0}>
+        {first && (
+          <>
+            <h4>Asked first</h4>
+            <ul>
+              {first.map((run, i) => (
+                <li key={i} className={run.ok ? '' : 'failed'}>
+                  <div className="run-row">
+                    <strong>{run.model}</strong>
+                    {run.substituted && <span className="failed-badge">Another model</span>}
+                  </div>
+                  <div className="run-meta">{run.ok ? runMeta(run) : run.error}</div>
+                  {run.text && (
+                    <details>
+                      <summary>Answer</summary>
+                      <Markdown source={run.text} />
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         <h4>Models</h4>
         <ul>
           {models.map((run, i) => (
@@ -28,13 +50,20 @@ export function RunDetails({ details }: { details: Details }) {
                   {i + 1}. {run.model}
                 </strong>
                 {run.winner && <span className="winner-badge">Vote winner</span>}
-                {!run.ok && <span className="failed-badge">Failed</span>}
+                {!run.ok && <span className="failed-badge">{run.notNeeded ? 'Not needed' : run.dropped ? 'Not waited for' : 'Failed'}</span>}
+                {run.substituted && <span className="failed-badge">Another model</span>}
               </div>
               <div className="run-meta">{run.ok ? runMeta(run) : run.error}</div>
               {run.text && (
                 <details>
                   <summary>Answer</summary>
                   <Markdown source={run.text} />
+                </details>
+              )}
+              {run.partial && (
+                <details>
+                  <summary>Partial answer, not used</summary>
+                  <Markdown source={run.partial} />
                 </details>
               )}
             </li>

@@ -121,14 +121,14 @@ describe('vote', () => {
     const { context } = relay((b) => (isJudge(b) ? 'Response 3' : answers[b.model]));
     const run = await executeFlareCommand('{ flare model:a,b,c vote `Q` }', context);
     expect(run.result).toBe('7');
-    expect(run.operations[0].choice).toEqual({ candidate: 2, modelIndex: 2, model: 'c' });
+    expect(run.operations[0].choice).toEqual({ candidate: 2, modelIndex: 2, model: 'c', answeredBy: 'c@host' });
     expect(run.status).toBe('ok');
   });
 
   it('numbers only the answers the judge saw', async () => {
     const { context } = relay((b) => (isJudge(b) ? '1' : b.model === 'a' ? refused() : answers[b.model]));
     const run = await executeFlareCommand('{ flare model:a,b,c vote `Q` }', context);
-    expect(run.operations[0].choice).toEqual({ candidate: 0, modelIndex: 1, model: 'b' });
+    expect(run.operations[0].choice).toEqual({ candidate: 0, modelIndex: 1, model: 'b', answeredBy: 'b@host' });
     expect(run.result).toBe('Second  answer');
   });
 
@@ -252,7 +252,7 @@ describe('structured result', () => {
   });
 
   it('says so when an operation model no longer exists', async () => {
-    const { context, calls } = relay(() => '1');
+    const { context, calls } = relay((b) => (isJudge(b) ? '1' : `from ${b.model}`));
     const run = await executeFlareCommand('{ flare model:a,openai vote:openai `Q` }', context);
     expect(calls.map((c) => c.model)).toEqual(['a', 'auto', 'auto']);
     const legacy = run.diagnostics.filter((d) => d.code === 'legacy_model_id');
@@ -281,7 +281,7 @@ describe('structured result', () => {
 
 describe('strict', () => {
   it('turns a failed operation into an error with its report', async () => {
-    const { context } = relay((b) => (b.model === 'judge' ? refused('rate_limited', 429) : 'ok'));
+    const { context } = relay((b) => (b.model === 'judge' ? refused('rate_limited', 429) : `from ${b.model}`));
     const error = await executeFlareCommand('{ flare model:a,b strict vote:judge `Q` }', context).catch((e) => e);
     expect(error).toBeInstanceOf(FlareStrictError);
     expect(error).toBeInstanceOf(FlareApiError);
@@ -292,7 +292,7 @@ describe('strict', () => {
   });
 
   it('refuses an unreadable vote only after other judges, and makes no further call', async () => {
-    const { context, calls } = relay((b) => (isJudge(b) ? 'unsure' : 'ok'));
+    const { context, calls } = relay((b) => (isJudge(b) ? 'unsure' : `from ${b.model}`));
     await expect(executeFlareCommand('{ flare model:a,b strict vote exp `Q` }', context)).rejects.toMatchObject({
       code: 'vote_unreadable',
     });
@@ -400,9 +400,9 @@ describe('concurrency', () => {
 describe('progress events', () => {
   it('are sent in order', async () => {
     const events: FlareEvent[] = [];
-    const { context } = relay((b) => (isJudge(b) ? '1' : 'ok'), { onEvent: (e) => events.push(e) });
+    const { context } = relay((b) => (isJudge(b) ? '1' : `from ${b.model}`), { onEvent: (e) => events.push(e) });
     const run = await executeFlareCommand('{ flare model:a,b vote sum `x` }', context);
-    expect(events.map((e) => e.type)).toEqual([
+    expect(events.map((e) => e.type).filter((type) => type !== 'delta')).toEqual([
       'run-start', 'model-start', 'model-start', 'model-end', 'model-end',
       'operation-start', 'operation-end', 'operation-end', 'run-end',
     ]);
@@ -424,7 +424,7 @@ describe('progress events', () => {
     const once = new Set(['b', 'j']);
     const events: FlareEvent[] = [];
     const { context } = relay((body) =>
-      once.delete(body.model) ? { ...refused('rate_limited', 429), headers: { 'retry-after': '2' } } : '1'
+      once.delete(body.model) ? { ...refused('rate_limited', 429), headers: { 'retry-after': '2' } } : isJudge(body) ? '1' : body.model
     );
     const { provider } = createContext({ apiKey: 'rk_test' });
     const run = executeFlareCommand('{ flare model:a,b vote:j `x` }', { ...context, provider }, {

@@ -31,6 +31,14 @@ export const POST_PROCESSING_OPERATIONS: PostProcessingOperation[] = [
     color: '#c2255c'
   },
   {
+    id: 'majority',
+    name: 'Majority',
+    description: 'Takes the short answer that more than half of the models gave, without a judge',
+    requiresMultipleModels: true,
+    icon: 'check-circle',
+    color: '#c2255c'
+  },
+  {
     id: 'comb',
     name: 'Combine',
     description: 'Combine all responses with separators',

@@ -19,7 +19,8 @@ describe('what a run reports', () => {
   });
 
   it('shows a failed vote on its node and on the output', async () => {
-    const { client } = mockHttp((call) => (isVote(call.body) ? failure(404, 'model_not_found') : chatAnswer('first')));
+    let asked = 0;
+    const { client } = mockHttp((call) => (isVote(call.body) ? failure(404, 'model_not_found') : chatAnswer(++asked === 1 ? 'first' : 'second')));
     await expect(runWorkflow({ httpClient: client })).resolves.toBeNull();
     expect(node('output-1').content).toBe('first');
     expect(node('output-1').warning).toMatch(/Vote failed \(model auto:fast\)/);

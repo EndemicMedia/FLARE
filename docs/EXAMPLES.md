@@ -1,6 +1,6 @@
 # FLARE examples, with real outputs
 
-The 16 templates of `@flare/core/examples` ([source](../packages/core/src/examples/index.ts)),
+The 17 templates of `@flare/core/examples` ([source](../packages/core/src/examples/index.ts)),
 each run live through the relay. The outputs below are real, trimmed where long
 and otherwise unedited. They are one sample each: a rerun gives different text,
 and sometimes a different result.
@@ -32,6 +32,7 @@ command, judges and summarisers included, with one concrete id.
 | [Pre-mortem for a plan](#launch-premortem) | Decide | 4 of at most 4 | 4382 | 40.3 | ok |
 | [Where do the answers disagree?](#remote-work-diff) | Check | 3 of at most 3 | 1442 | 28.6 | ok |
 | [Cross-check some claims](#fact-cross-check) | Check | 3 of at most 3 | 1207 | 14 | ok |
+| [Classify by majority](#ticket-majority) | Check | 2 of at most 3 | 141 | 4.1 | ok |
 | [Ask three times, keep the best](#clock-hands-vote) | Check | 4 of at most 4 | 1197 | 19.3 | ok |
 | [Check a translation](#translation-check) | Check | 3 of at most 3 | 2236 | 32.2 | ok |
 | [Rewrite a reply in a better tone](#rewrite-tone) | Write | 1 of at most 1 | 243 | 6.9 | ok |
@@ -395,6 +396,24 @@ none
 
 All five verdicts are correct. Agreement between two models is not proof. An earlier wording of the system prompt produced a long comparison of writing style; asking for "only a table" fixed it.
 
+<a id="ticket-majority"></a>
+
+## Classify by majority
+
+`ticket-majority` · Check. Three samples give a one-word label, and the label most of them give wins without a judge. It stops as soon as two agree.
+
+````
+{ flare model:auto:fast,auto:fast,auto:fast max:2000 temp:0.2 system:`Reply with one word only: billing, bug, feature or other.` majority `Classify this support ticket: "I was charged twice for March and the invoice page shows only one payment."` }
+````
+
+Result:
+
+````
+billing
+````
+
+Two of the three samples had answered `billing`, so the third was cancelled.
+
 <a id="clock-hands-vote"></a>
 
 ## Ask three times, keep the best
@@ -569,6 +588,55 @@ Two independent failures combined. First, the renewal job had been failing for t
 ````
 
 Unknown facts are marked TODO. It ran a little over the 450 words asked for and added items of its own, such as a dead-man's switch that was never mentioned.
+
+## Several commands, and asking the panel only when needed
+
+These are `advancedExamples` of `@flare/core`. The visual editor does not draw
+them; run them with the library (`executeFlareDocument`).
+
+<a id="facts-then-summary"></a>
+
+### Sections that build on each other
+
+The first two commands run in parallel; the third uses both results. Run the text with executeFlareDocument or the backend /process-text.
+
+````
+## Risks
+{ flare let:risks model:auto:fast max:2000 `List three risks of moving a small team to a four-day week. One line each.` }
+
+## Benefits
+{ flare let:benefits model:auto:fast max:2000 `List three benefits of moving a small team to a four-day week. One line each.` }
+
+## Recommendation
+{ flare model:auto:fast max:2000 `In two sentences, should the team try it for a quarter?
+
+Risks:
+{$risks}
+
+Benefits:
+{$benefits}` }
+````
+
+Run live: 3 calls, 365 tokens, 4.5 s. The recommendation read:
+
+> Yes—try it for a quarter as a time-boxed pilot, but only with explicit guardrails: reduce scope to fit four days, designate coverage for customer responses and handoffs, and track burnout, retention, productivity, and response times. Treat it as a reversible experiment with clear success criteria and a decision point at quarter’s end.
+
+<a id="ask-the-panel-if-unsure"></a>
+
+### Ask the panel only when needed
+
+One fast model answers and a second checks the answer. The three listed models are asked only when the check says no.
+
+````
+{ flare first:auto:fast check:auto:small model:auto:large,auto:small,auto:fast max:4000 vote:auto:small `A bat and a ball cost 1.10 together. The bat costs 1.00 more than the ball. What does the ball cost? Give the amount and one line of working.` }
+````
+
+Run live: 2 calls of at most 6, 242 tokens, 3.8 s. The check passed the first answer:
+
+````
+The ball costs **$0.05**.
+Working: If the ball is \(x\), the bat is \(x + 1.00\), so \(2x + 1.00 = 1.10 \Rightarrow x = 0.05\).
+````
 
 ## Across model families
 

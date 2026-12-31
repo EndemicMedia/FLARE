@@ -1,18 +1,21 @@
 // START: processFlareRoute function
 /**
  * POST /process-flare: run one command. Body: `command` or `spec`, optional
- * `options` (maxCalls, concurrency, timeoutMs) and `stream` for progress events.
+ * `options` (maxCalls, concurrency, timeoutMs, stragglers, cache), `variables`
+ * for `{$name}` and `stream` for progress events.
  */
 import { processFlareCommand } from '../../services/processFlareCommand.js';
 import { readCommandInput } from '../../services/readCommandInput.js';
 import { readRunOptions } from '../../services/readRunOptions.js';
 import { createRunLimiter } from '../../services/createRunLimiter.js';
+import { runSettings } from '../../services/runSettings.js';
+import { readVariables } from '../../services/readVariables.js';
 import { createEventStream } from '../createEventStream.js';
 import { describeError } from '../describeError.js';
 import { requestSignal } from '../requestSignal.js';
 import { sendError } from '../sendError.js';
 import { httpStatus } from '../globals.js';
-import { estimateCalls, FlareBudgetError } from '../../../packages/core/dist/index.js';
+import { estimateCalls, FlareBudgetError, FlareReferenceError } from '../../../packages/core/dist/index.js';
 
 export function processFlareRoute(context, config, services) {
   return async (req, res) => {
@@ -23,6 +26,13 @@ export function processFlareRoute(context, config, services) {
       const limits = readRunOptions(req.body.options, config);
       // Refused here so that a stream is never opened for a run that cannot start.
       const maxCalls = Math.min(limits.maxCalls, limits.maxTotalCalls);
+      const variables = readVariables(req.body.variables);
+      const missing = spec.refs?.find(({ name }) => !Object.hasOwn(variables ?? {}, name));
+      if (missing) {
+        const { name } = missing;
+        throw new FlareReferenceError('unknown_reference', name,
+          `{$${name}} has no value: send it in variables, or the whole text to /process-text`);
+      }
       const { total } = estimateCalls(spec);
       if (total > maxCalls) throw new FlareBudgetError(total, maxCalls);
 
@@ -31,6 +41,8 @@ export function processFlareRoute(context, config, services) {
 
       const execution = await processFlareCommand(run, {
         ...context,
+        ...runSettings(limits, services),
+        ...(variables && { variables }),
         signal,
         maxCalls,
         limiter: createRunLimiter(services.relayLimiter, limits.concurrency),

@@ -6,9 +6,9 @@ import { parseFlare } from '../parser/parseFlare.js';
 import { toFlareSpec } from '../parser/spec.js';
 
 export interface CallEstimate {
-  /** One per listed model. */
+  /** One per listed model, those of `first:` included. */
   models: number;
-  /** Calls made by post-processing steps. */
+  /** Calls made by post-processing steps and by `check:`. */
   operations: number;
   total: number;
 }
@@ -23,8 +23,10 @@ export function estimateCalls(command: string | FlareSpecInput): CallEstimate {
   let operations = 0;
   for (const { name } of spec.operations) {
     if (name === 'filter') continue;
-    if (name === 'exp' || (name !== 'comb' && answers > 1)) operations++;
+    if (name === 'exp' || (name !== 'comb' && name !== 'majority' && answers > 1)) operations++;
     answers = 1;
   }
-  return { models: spec.model.length, operations, total: spec.model.length + operations };
+  const models = spec.model.length + (spec.first?.length ?? 0);
+  if (spec.check !== undefined) operations++;
+  return { models, operations, total: models + operations };
 }

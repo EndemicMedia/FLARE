@@ -3,6 +3,7 @@ import { FiX } from 'react-icons/fi';
 import { setApiKey, clearApiKey, getApiKey } from '../engine';
 import { LIMIT_RANGES, useRunLimits, type RunLimits } from '../store/runLimitsStore';
 import { useDialog } from '../hooks/useDialog';
+import { forgetAnswers, useRunSettings } from '../store/runSettingsStore';
 
 const LIMIT_FIELDS: { name: keyof RunLimits; label: string; help: string }[] = [
   {
@@ -50,6 +51,57 @@ function RunLimitFields() {
       <button type="button" onClick={reset} className="link-button mt-3">
         Restore the defaults
       </button>
+    </details>
+  );
+}
+
+function RunBehaviourFields() {
+  const { waitForAll, quorum, graceSeconds, reuse, update } = useRunSettings();
+  const number = (name: 'quorum' | 'graceSeconds', value: number, placeholder: string) => (
+    <input
+      type="number"
+      min={0}
+      placeholder={placeholder}
+      value={value || ''}
+      onChange={(e) => update({ [name]: Number(e.target.value) })}
+    />
+  );
+  return (
+    <details className="run-limits">
+      <summary>Slow models and reuse</summary>
+      <label className="checkbox-label">
+        <input type="checkbox" checked={waitForAll} onChange={(e) => update({ waitForAll: e.target.checked })} />
+        <span>Wait for every model</span>
+      </label>
+      <p className="field-help">
+        Otherwise a vote, summary or expansion goes on shortly after most models have answered.
+      </p>
+      {!waitForAll && (
+        <>
+          <label className="field">
+            Answers needed before going on
+            {number('quorum', quorum, 'Most of them')}
+          </label>
+          <label className="field">
+            Seconds the others then get
+            {number('graceSeconds', graceSeconds, 'Automatic')}
+          </label>
+        </>
+      )}
+      <label className="checkbox-label">
+        <input
+          type="checkbox"
+          checked={reuse}
+          onChange={(e) => {
+            if (!e.target.checked) forgetAnswers();
+            update({ reuse: e.target.checked });
+          }}
+        />
+        <span>Reuse answers when a question is run again</span>
+      </label>
+      <p className="field-help">
+        Change the operation without paying for the same answers again. Kept until you reload the page.
+      </p>
     </details>
   );
 }
@@ -155,6 +207,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         </p>
 
         <RunLimitFields />
+        <RunBehaviourFields />
       </div>
     </div>
   );

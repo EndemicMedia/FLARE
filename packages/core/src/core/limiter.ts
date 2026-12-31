@@ -6,6 +6,8 @@ import { abortReason } from '../relay/request.js';
 export interface Limiter {
   /** A task still waiting when `signal` aborts is rejected and never started. */
   run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T>;
+  /** Take a place only if one is free now; returns what gives it back. */
+  tryAcquire?(): (() => void) | null;
 }
 
 export function createLimiter(max: number): Limiter {
@@ -33,15 +35,24 @@ export function createLimiter(max: number): Limiter {
       signal?.addEventListener('abort', cancel, { once: true });
     });
 
+  const release = () => {
+    active--;
+    waiting.shift()?.();
+  };
+
   return {
     async run(task, signal) {
       await acquire(signal);
       try {
         return await task();
       } finally {
-        active--;
-        waiting.shift()?.();
+        release();
       }
+    },
+    tryAcquire() {
+      if (active >= max) return null;
+      active++;
+      return release;
     },
   };
 }

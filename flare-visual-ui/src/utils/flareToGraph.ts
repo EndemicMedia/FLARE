@@ -2,6 +2,7 @@
  * FLARE-to-graph: builds nodes from command text using the core parser.
  */
 import { findFlareCommands, FlareParseError, parseFlare, type FlareSpec } from '@flare/core';
+import { writeReferences } from './references';
 import type { FlareNode, TextInputNodeData } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
 import { getLayoutedElements } from './autoLayout';
@@ -68,12 +69,16 @@ function addCommand(spec: FlareSpec, prefix: string, nodes: FlareNode[], edges: 
 
   const inputId = `${prefix}-input`;
   const data: TextInputNodeData = {
-    text: spec.prompt,
+    text: writeReferences(spec.prompt, spec.refs),
     placeholder: 'Enter your prompt...',
     ...(spec.temp === undefined ? {} : { temperature: spec.temp }),
     ...(spec.maxTokens === undefined ? {} : { maxTokens: spec.maxTokens }),
-    ...(spec.system === undefined ? {} : { system: spec.system }),
+    ...(spec.system === undefined ? {} : { system: writeReferences(spec.system, spec.refs, 'system') }),
+    ...(spec.name === undefined ? {} : { name: spec.name }),
+    ...(spec.first ? { first: spec.first } : {}),
+    ...(spec.check === undefined ? {} : { check: spec.check }),
     ...(spec.strict ? { strict: true } : {}),
+    ...(spec.exact ? { exact: true } : {}),
   };
   nodes.push({ id: inputId, type: 'textInput', position, data });
 

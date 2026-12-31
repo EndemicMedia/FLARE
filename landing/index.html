@@ -1,275 +1,337 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FLARE — Fractal Language for Autonomous Recursive Expansion</title>
-  <meta name="description" content="FLARE is a language for multi-model AI prompting — query several models at once and post-process the responses. Browser-only, using the Endemic Media relay." />
-  <style>
-    :root {
-      --bg: #0d1117;
-      --bg-card: #161b22;
-      --bg-code: #0a0e14;
-      --border: #30363d;
-      --text: #e6edf3;
-      --text-muted: #9da7b3;
-      --accent: #f97316;
-      --accent-soft: #fdba74;
-      --link: #58a6ff;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      line-height: 1.6;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-    main {
-      flex: 1;
-      width: 100%;
-      max-width: 960px;
-      margin: 0 auto;
-      padding: 0 1.25rem;
-    }
-    .hero {
-      text-align: center;
-      padding: 4.5rem 0 3rem;
-    }
-    .hero .flame {
-      font-size: 3rem;
-      display: block;
-      margin-bottom: 0.75rem;
-    }
-    .hero h1 {
-      font-size: clamp(2rem, 5vw, 3rem);
-      letter-spacing: 0.02em;
-      background: linear-gradient(90deg, var(--accent), var(--accent-soft));
-      -webkit-background-clip: text;
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
-      color: var(--accent);
-    }
-    .hero .subtitle {
-      font-size: clamp(1rem, 2.5vw, 1.2rem);
-      color: var(--text-muted);
-      margin-top: 0.5rem;
-    }
-    .hero .tagline {
-      max-width: 640px;
-      margin: 1.25rem auto 0;
-      color: var(--text-muted);
-      font-size: 1.05rem;
-    }
-    .hero .tagline strong { color: var(--text); font-weight: 600; }
-    .badges {
-      margin-top: 1.25rem;
-      display: flex;
-      gap: 0.5rem;
-      justify-content: center;
-      flex-wrap: wrap;
-    }
-    .badge {
-      font-size: 0.8rem;
-      padding: 0.25rem 0.7rem;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      color: var(--text-muted);
-      background: var(--bg-card);
-    }
-    section { padding: 1.5rem 0; }
-    h2 {
-      font-size: 1.35rem;
-      margin-bottom: 1rem;
-      color: var(--text);
-    }
-    h2 span { color: var(--accent); }
-    .code-block {
-      position: relative;
-      background: var(--bg-code);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.1rem 1.25rem;
-      overflow-x: auto;
-    }
-    .code-block code {
-      font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
-      font-size: 0.95rem;
-      white-space: pre;
-      color: var(--text);
-    }
-    .code-block .kw { color: var(--accent); }
-    .code-block .param { color: #79c0ff; }
-    .code-block .str { color: #7ee787; }
-    .copy-btn {
-      position: absolute;
-      top: 0.6rem;
-      right: 0.6rem;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      color: var(--text-muted);
-      border-radius: 6px;
-      padding: 0.25rem 0.6rem;
-      font-size: 0.75rem;
-      cursor: pointer;
-      transition: color 0.15s, border-color 0.15s;
-    }
-    .copy-btn:hover { color: var(--text); border-color: var(--text-muted); }
-    .ops {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-top: 1rem;
-    }
-    .op {
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-      font-size: 0.85rem;
-      padding: 0.3rem 0.75rem;
-      border-radius: 6px;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      color: var(--accent-soft);
-    }
-    .op small { color: var(--text-muted); font-family: inherit; }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-      gap: 1rem;
-    }
-    .card {
-      display: block;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1.25rem;
-      text-decoration: none;
-      color: var(--text);
-      transition: border-color 0.15s, transform 0.15s;
-    }
-    .card:hover {
-      border-color: var(--accent);
-      transform: translateY(-2px);
-    }
-    .card .icon { font-size: 1.5rem; }
-    .card h3 {
-      margin: 0.5rem 0 0.25rem;
-      font-size: 1.05rem;
-    }
-    .card p {
-      color: var(--text-muted);
-      font-size: 0.9rem;
-    }
-    .card .go {
-      display: inline-block;
-      margin-top: 0.6rem;
-      font-size: 0.85rem;
-      color: var(--link);
-    }
-    footer {
-      margin-top: 3rem;
-      border-top: 1px solid var(--border);
-      padding: 1.5rem 1.25rem;
-      text-align: center;
-      color: var(--text-muted);
-      font-size: 0.85rem;
-    }
-    footer a { color: var(--link); text-decoration: none; }
-    footer a:hover { text-decoration: underline; }
-    @media (max-width: 480px) {
-      .hero { padding: 3rem 0 2rem; }
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FLARE: one question, several models, one answer</title>
+<meta name="description" content="FLARE asks several models the same question in parallel and reduces the answers once. What it is good for, measured comparisons with sample sizes, where it loses, and how to start.">
+<meta name="color-scheme" content="light dark">
+<style>
+:root {
+  --bg: #f4f5f2; --surface: #ffffff; --ink: #14181c; --muted: #535c66; --rule: #d3d7d2;
+  --flare: #c2410c; --other: #7d858e; --code-bg: #171b21; --code-ink: #e8ebee; --code-dim: #ffb185;
+  --link: #0b57a4;
+  --serif: "Iowan Old Style", "Palatino Linotype", Charter, Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101317; --surface: #181c22; --ink: #e9ecef; --muted: #a2acb7; --rule: #2e353e;
+    --flare: #f07332; --other: #737d88; --code-bg: #0a0c0f; --link: #7ab8f5;
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--ink); font: 1.0625rem/1.6 var(--sans); -webkit-text-size-adjust: 100%; }
+.wrap { max-width: 66rem; margin: 0 auto; padding: 0 1.25rem; }
+a { color: var(--link); text-underline-offset: 0.18em; }
+a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--flare); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--serif); line-height: 1.15; font-weight: 700; text-wrap: balance; }
+h1 { font-size: clamp(2.3rem, 6.4vw, 4.1rem); letter-spacing: -0.015em; }
+h2 { font-size: clamp(1.6rem, 3.4vw, 2.15rem); margin-bottom: 0.75rem; }
+h3 { font-size: 1.2rem; margin: 2.25rem 0 0.6rem; }
+p { max-width: 42rem; }
+p + p { margin-top: 0.8rem; }
+code { font-family: var(--mono); font-size: 0.9em; overflow-wrap: anywhere; }
+
+nav.wrap { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; align-items: baseline; padding-top: 1rem; padding-bottom: 1rem; font-size: 0.95rem; }
+nav strong { font: 700 1.25rem var(--serif); letter-spacing: 0.04em; margin-right: auto; }
+nav strong::before { content: ""; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.4em; background: var(--flare); transform: rotate(45deg); }
+nav a { color: var(--ink); }
+
+header.hero { border-top: 1px solid var(--rule); padding: 3rem 0; }
+.hero p.lead { font-size: 1.2rem; margin-top: 1.25rem; }
+.hero p.caveat { color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+.btn { display: inline-block; padding: 0.65rem 1.15rem; border: 2px solid var(--ink); border-radius: 4px; color: var(--ink); text-decoration: none; font-weight: 600; }
+.btn.primary { background: var(--ink); color: var(--bg); }
+
+section { border-top: 1px solid var(--rule); padding: 3rem 0; }
+.cmd { position: relative; margin-top: 1rem; background: var(--code-bg); color: var(--code-ink); border-radius: 6px; border-left: 4px solid var(--flare); }
+.cmd pre { padding: 1rem 4.75rem 1rem 1.1rem; font: 0.9rem/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmd button { position: absolute; top: 0.55rem; right: 0.55rem; font: 0.8rem var(--sans); padding: 0.35rem 0.6rem; background: transparent; color: var(--code-ink); border: 1px solid #4a525c; border-radius: 4px; cursor: pointer; }
+.cmd .c { color: var(--code-dim); }
+.hero .cmd { margin-top: 2rem; }
+.cmd + p, .scroll + p { margin-top: 0.9rem; }
+
+.uses { list-style: none; margin-top: 1.5rem; }
+.uses li { display: grid; align-items: start; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); gap: 0.5rem 2rem; padding: 1.5rem 0; border-top: 1px dashed var(--rule); }
+.uses h3 { margin: 0 0 0.3rem; }
+.uses .cmd { margin-top: 0; }
+.uses .why { font-size: 0.98rem; }
+.tag { display: inline-block; margin-top: 0.6rem; font: 0.78rem var(--mono); padding: 0.1rem 0.5rem; border: 1px solid var(--muted); border-radius: 3px; color: var(--muted); }
+.tag.measured { border-color: var(--flare); color: var(--ink); background: color-mix(in srgb, var(--flare) 12%, transparent); }
+
+figure { margin-top: 2rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 1.25rem; }
+figcaption { font-weight: 600; margin-bottom: 0.25rem; }
+.n { display: block; font-weight: 400; font-size: 0.9rem; color: var(--muted); margin-bottom: 1rem; }
+.bars { list-style: none; }
+.bars li { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0 1rem; align-items: center; padding: 0.35rem 0; font-size: 0.95rem; }
+.track { display: flex; align-items: center; gap: 0.6rem; }
+.bar { display: block; height: 18px; width: calc(var(--v) * (100% - 6.5rem)); min-width: 3px; background: var(--other); border-radius: 0 4px 4px 0; }
+.flare .bar { background: var(--flare); }
+.calc .bar { background: repeating-linear-gradient(135deg, var(--other) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--other); }
+.track b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.flare .name { font-weight: 700; }
+
+.dots { list-style: none; }
+.dots li { display: grid; grid-template-columns: 13rem minmax(0, 1fr) 9rem; gap: 0 1rem; align-items: center; min-height: 2.6rem; font-size: 0.95rem; }
+.scale { position: relative; height: 2px; background: var(--rule); margin: 0 8px; }
+.scale i { position: absolute; top: 50%; left: calc(var(--v) * 10%); width: 14px; height: 14px; margin: -7px; border-radius: 50%; }
+.r1 { border: 2px solid var(--other); background: var(--surface); }
+.r2 { background: var(--other); box-shadow: 0 0 0 2px var(--surface); }
+.flare .r1 { border-color: var(--flare); }
+.flare .r2 { background: var(--flare); }
+.dots .val { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dots li.axis { min-height: 1.4rem; font-size: 0.8rem; color: var(--muted); }
+.axis .ticks { display: flex; justify-content: space-between; margin: 0 4px; }
+.key { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; font-size: 0.9rem; margin-bottom: 0.75rem; }
+.key span::before { content: ""; display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 0.45rem; border: 2px solid var(--muted); }
+.key span + span::before { background: var(--muted); }
+
+details { margin-top: 1rem; }
+summary { cursor: pointer; font-size: 0.95rem; }
+.scroll { overflow-x: auto; margin-top: 0.75rem; }
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.7rem 0.55rem 0; border-bottom: 1px solid var(--rule); }
+thead th { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+
+.loses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; margin-top: 1.5rem; }
+.loses div { border-top: 2px solid var(--ink); padding: 0.8rem 0 1.4rem; }
+.loses dt { font: 700 1.1rem var(--serif); }
+.loses dd { font-size: 0.98rem; color: var(--muted); }
+
+.start { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; }
+.start h3 { margin-top: 1.75rem; }
+ul.plain { padding-left: 1.2rem; max-width: 46rem; margin-top: 0.8rem; }
+ul.plain li { margin-bottom: 0.45rem; }
+
+footer.wrap { border-top: 1px solid var(--rule); padding-top: 2rem; padding-bottom: 3rem; font-size: 0.93rem; color: var(--muted); }
+footer ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin-bottom: 1rem; }
+
+@media (max-width: 720px) {
+  .uses li, .loses, .start { grid-template-columns: minmax(0, 1fr); }
+  .bars li { grid-template-columns: minmax(0, 1fr); }
+  .dots li { grid-template-columns: minmax(0, 1fr) auto; padding: 0.4rem 0; }
+  .dots .name { grid-column: 1; }
+  .dots .val { grid-column: 2; grid-row: 1; }
+  .dots .scale { grid-column: 1 / -1; margin-top: 0.7rem; margin-bottom: 0.5rem; }
+  .dots li.axis { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .dots li.axis .name, .dots li.axis .val { display: none; }
+  figure { padding: 1rem; }
+  nav strong { flex-basis: 100%; }
+  h1 br { display: none; }
+  .cmd pre { padding: 2.9rem 0.9rem 0.9rem; font-size: 0.84rem; }
+  table.stack thead { display: none; }
+  table.stack, table.stack tbody, table.stack tr, table.stack th, table.stack td { display: block; }
+  table.stack tr { border-bottom: 1px solid var(--rule); padding: 0.6rem 0; }
+  table.stack th, table.stack td { border: 0; padding: 0.1rem 0; }
+  table.stack td::before { content: attr(data-label) ": "; color: var(--muted); }
+}
+</style>
 </head>
 <body>
-  <main>
-    <header class="hero">
-      <span class="flame" aria-hidden="true">&#128293;</span>
-      <h1>FLARE</h1>
-      <p class="subtitle">Fractal Language for Autonomous Recursive Expansion</p>
-      <p class="tagline">
-        A language for <strong>multi-model AI prompting</strong> — query several models at once and
-        post-process the responses: <strong>vote</strong>, <strong>summarize</strong>, <strong>combine</strong>,
-        <strong>diff</strong>, <strong>expand</strong>, <strong>filter</strong>.
-      </p>
-      <div class="badges">
-        <span class="badge">Browser-only</span>
-        <span class="badge">No backend required</span>
-        <span class="badge">Powered by Endemic Media relay</span>
-      </div>
-    </header>
 
-    <section aria-labelledby="syntax-heading">
-      <h2 id="syntax-heading"><span>&gt;</span> FLARE syntax</h2>
-      <div class="code-block">
-        <button class="copy-btn" id="copyBtn" type="button" aria-label="Copy example to clipboard">Copy</button>
-        <code>{ <span class="kw">flare</span> <span class="param">model:</span>auto:fast,auto:large <span class="param">temp:</span>0.7 <span class="kw">vote</span> <span class="str">`Write a haiku about AI`</span> }</code>
-      </div>
-      <div class="ops">
-        <span class="op">vote <small>— pick the best</small></span>
-        <span class="op">sum <small>— summarize</small></span>
-        <span class="op">comb <small>— combine</small></span>
-        <span class="op">diff <small>— compare</small></span>
-        <span class="op">exp <small>— expand</small></span>
-        <span class="op">filter <small>— refine</small></span>
-      </div>
-    </section>
+<nav class="wrap" aria-label="Main">
+  <strong>FLARE</strong>
+  <a href="#uses">Uses</a>
+  <a href="#measured">Measurements</a>
+  <a href="#loses">Where it loses</a>
+  <a href="#start">Start</a>
+  <a href="https://github.com/EndemicMedia/FLARE">GitHub</a>
+</nav>
 
-    <section aria-labelledby="tools-heading">
-      <h2 id="tools-heading"><span>&gt;</span> Try it</h2>
-      <div class="grid">
-        <a class="card" href="./app/">
-          <span class="icon" aria-hidden="true">&#129513;</span>
-          <h3>Visual Workflow Editor</h3>
-          <p>Build FLARE pipelines visually — wire models and post-processing steps on a node canvas.</p>
-          <span class="go">Open editor &rarr;</span>
-        </a>
-        <a class="card" href="./llm-comparison-tool/">
-          <span class="icon" aria-hidden="true">&#9878;&#65039;</span>
-          <h3>LLM Comparison Tool</h3>
-          <p>Send one prompt to many models side by side and compare responses in real time.</p>
-          <span class="go">Compare models &rarr;</span>
-        </a>
-        <a class="card" href="./slopcaster/">
-          <span class="icon" aria-hidden="true">&#127908;</span>
-          <h3>Slopcaster</h3>
-          <p>Let two AI models hold a conversation — and listen in on the generated podcast.</p>
-          <span class="go">Start a cast &rarr;</span>
-        </a>
-        <a class="card" href="./simple-routing/">
-          <span class="icon" aria-hidden="true">&#128256;</span>
-          <h3>Simple Routing</h3>
-          <p>A minimal demo of routing prompts to the right model based on the task.</p>
-          <span class="go">See the demo &rarr;</span>
-        </a>
-        <a class="card" href="https://github.com/EndemicMedia/FLARE" rel="noopener">
-          <span class="icon" aria-hidden="true">&#128025;</span>
-          <h3>GitHub Repository</h3>
-          <p>Source code, FLARE language docs, parser, and issue tracker.</p>
-          <span class="go">View on GitHub &rarr;</span>
-        </a>
-      </div>
-    </section>
-  </main>
+<main class="wrap">
+<header class="hero">
+  <h1>Ask several models once. <br>Get one answer back.</h1>
+  <p class="lead">FLARE is a one-line command that sends the same question to several models in parallel, then reduces their answers in one step: summarize, vote, compare or count. Use it when you want independent opinions on something that fits in a prompt.</p>
+  <p class="caveat">It is not a way to get a better answer to a question one model already handles. In our small test, one plain call scored about as well and was about four times faster.</p>
+  <div class="cmd"><button type="button">Copy</button><pre><code>{ flare model:auto:fast,auto:large,auto:thinking sum `List the risks of moving our cron jobs to a queue this week.` }</code></pre></div>
+  <div class="actions">
+    <a class="btn primary" href="./app/">Open the visual editor</a>
+    <a class="btn" href="#start">Use it from the CLI or MCP</a>
+  </div>
+</header>
 
-  <footer>
-    <p>
-      FLARE — open source on <a href="https://github.com/EndemicMedia/FLARE" rel="noopener">GitHub</a>
-      &middot; model access via <a href="https://llm.endemicmedia.com" rel="noopener">llm.endemicmedia.com</a>
-    </p>
-  </footer>
+<section id="uses" aria-labelledby="uses-h">
+  <h2 id="uses-h">What it is good for</h2>
+  <p>Each label says how much is behind the claim. <strong>Measured</strong> means it was part of the comparison below. <strong>Ran once</strong> and <strong>not measured</strong> mean what they say.</p>
+  <ul class="uses">
+    <li>
+      <div><h3>Review a function or a small diff</h3><p class="why">Independent reviewers, no plan needed. Faster than a five-call agent pipeline, though one call also found all seven seeded defects in the second round.</p><span class="tag measured">measured</span></div>
+      <div class="cmd"><button type="button">Copy</button><pre><code>git diff | flare --var-file diff=- '{ flare model:auto:fast,auto:large,auto:thinking sum `Review this diff: {$diff}` }'</code></pre></div>
+    </li>
+    <li>
+      <div><h3>Risk list, pre-mortem, test ideas</h3><p class="why">Breadth from several models. The second round showed no quality gain over one call.</p><span class="tag measured">measured</span></div>
+      <div class="cmd"><button type="button">Copy</button><pre><code>{ flare model:auto:fast,auto:large,auto:thinking sum `We launch paid plans on Friday. It is a month later and the launch failed. Why?` }</code></pre></div>
+    </li>
+    <li>
+      <div><h3>One recommendation under constraints</h3><p class="why">A judge names the best answer and you get it unchanged, not rewritten. Quality was level with one call.</p><span class="tag measured">measured</span></div>
+      <div class="cmd"><button type="button">Copy</button><pre><code>{ flare model:auto:fast,auto:large,auto:thinking vote `Postgres or SQLite for a single-server app with 50 users? Recommend one.` }</code></pre></div>
+    </li>
+    <li>
+      <div><h3>Second opinion on facts or a translation</h3><p class="why">Where two models disagree is where you should check.</p><span class="tag">not measured</span></div>
+      <div class="cmd"><button type="button">Copy</button><pre><code>{ flare model:auto:fast,auto:large diff `Translate into German: "We may terminate the service at any time."` }</code></pre></div>
+    </li>
+    <li>
+      <div><h3>Classify or extract from one text</h3><p class="why">Stops at the first majority, with no judge call.</p><span class="tag">ran once, 5 s</span></div>
+      <div class="cmd"><button type="button">Copy</button><pre><code>{ flare model:auto:fast,auto:small,auto:fast majority `Reply with one word, bug, feature or question: "The export button does nothing."` }</code></pre></div>
+    </li>
+    <li>
+      <div><h3>Drafts to choose from</h3><p class="why">All answers side by side. No extra model call.</p><span class="tag">not measured</span></div>
+      <div class="cmd"><button type="button">Copy</button><pre><code>{ flare model:auto:fast,auto:large comb `Write a commit message for: retry uploads after a dropped connection.` }</code></pre></div>
+    </li>
+    <li>
+      <div><h3>A fixed step in a script or an agent</h3><p class="why">One bounded, traceable call, with the most model calls known before anything is sent.</p><span class="tag">not measured</span></div>
+      <div class="cmd"><button type="button">Copy</button><pre><code>flare --estimate '{ flare model:auto:fast,auto:large,auto:thinking vote `Is this migration reversible?` }'</code></pre></div>
+    </li>
+  </ul>
+</section>
 
-  <script>
-    document.getElementById('copyBtn').addEventListener('click', function () {
-      var text = '{ flare model:auto:fast,auto:large temp:0.7 vote `Write a haiku about AI` }';
-      var btn = this;
-      navigator.clipboard.writeText(text).then(function () {
-        btn.textContent = 'Copied!';
-        setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
-      });
-    });
-  </script>
+<section id="measured" aria-labelledby="measured-h">
+  <h2 id="measured-h">Measured: FLARE, an agent pipeline, one call</h2>
+  <p>Three short text tasks (a code review, a database decision, a launch pre-mortem), two runs each. The samples are very small: read the large differences and ignore the small ones.</p>
+  <p><strong>FLARE</strong> is three small models in parallel, then <code>sum</code> or <code>vote</code> (4 calls). The <strong>agent</strong> is a hand-written pipeline that plans, works, writes and checks (5 calls); it is not tuned and its workers have no tools. <strong>One call</strong> is a single model.</p>
+
+  <figure>
+    <figcaption>Mean time to an answer, seconds (shorter is better)</figcaption>
+    <span class="n">n = 6 runs per bar. Striped: calculated from the sequential runs as if workers ran in parallel, not run separately.</span>
+    <ul class="bars">
+      <li class="flare"><span class="name">FLARE</span><span class="track"><span class="bar" style="--v:.532" aria-hidden="true"></span><b>49.2 s</b></span></li>
+      <li><span class="name">Agent, sequential</span><span class="track"><span class="bar" style="--v:1" aria-hidden="true"></span><b>92.5 s</b></span></li>
+      <li class="calc"><span class="name">Agent, parallel (calculated)</span><span class="track"><span class="bar" style="--v:.828" aria-hidden="true"></span><b>76.6 s</b></span></li>
+      <li><span class="name">One call</span><span class="track"><span class="bar" style="--v:.133" aria-hidden="true"></span><b>12.3 s</b></span></li>
+    </ul>
+    <details><summary>Time per task, as a table</summary>
+      <div class="scroll" tabindex="0" role="region" aria-label="Time per task"><table class="stack">
+        <thead><tr><th scope="col">Task (2 runs)</th><th scope="col">FLARE</th><th scope="col">Agent</th><th scope="col">Agent, parallel (calc.)</th><th scope="col">One call</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Code review</th><td data-label="FLARE">49.8 s</td><td data-label="Agent">92.5 s</td><td data-label="Agent, parallel (calc.)">75.1 s</td><td data-label="One call">13.4 s</td></tr>
+          <tr><th scope="row">Decision</th><td data-label="FLARE">41.2 s</td><td data-label="Agent">89.4 s</td><td data-label="Agent, parallel (calc.)">76.8 s</td><td data-label="One call">9.8 s</td></tr>
+          <tr><th scope="row">Pre-mortem</th><td data-label="FLARE">56.6 s</td><td data-label="Agent">95.7 s</td><td data-label="Agent, parallel (calc.)">78.0 s</td><td data-label="One call">13.8 s</td></tr>
+        </tbody>
+      </table></div>
+    </details>
+  </figure>
+
+  <figure>
+    <figcaption>Tokens per run, mean (fewer is cheaper)</figcaption>
+    <span class="n">n = 6 runs per bar, relay estimates. FLARE used about nine times the tokens of one call, about the same as the agent.</span>
+    <ul class="bars">
+      <li class="flare"><span class="name">FLARE (4 calls)</span><span class="track"><span class="bar" style="--v:1" aria-hidden="true"></span><b>7,194</b></span></li>
+      <li><span class="name">Agent (5 calls)</span><span class="track"><span class="bar" style="--v:.989" aria-hidden="true"></span><b>7,112</b></span></li>
+      <li><span class="name">One call</span><span class="track"><span class="bar" style="--v:.112" aria-hidden="true"></span><b>804</b></span></li>
+    </ul>
+  </figure>
+
+  <figure>
+    <figcaption>Blind quality score, 0 to 10: the three did not separate</figcaption>
+    <span class="n">n = 12 judgements per mark (6 answers, two model judges). The two rounds used different second judges and code versions.</span>
+    <div class="key"><span>Round 1</span><span>Round 2 (current release)</span></div>
+    <ul class="dots">
+      <li class="flare"><span class="name">FLARE</span><span class="scale" aria-hidden="true"><i class="r1" style="--v:9"></i><i class="r2" style="--v:8.1"></i></span><span class="val">9.0, then <b>8.1</b></span></li>
+      <li><span class="name">Agent</span><span class="scale" aria-hidden="true"><i class="r1" style="--v:8.3"></i><i class="r2" style="--v:7.8"></i></span><span class="val">8.3, then <b>7.8</b></span></li>
+      <li><span class="name">One call</span><span class="scale" aria-hidden="true"><i class="r1" style="--v:7.3"></i><i class="r2" style="--v:8.3"></i></span><span class="val">7.3, then <b>8.3</b></span></li>
+      <li class="axis" aria-hidden="true"><span class="name"></span><span class="ticks"><span>0</span><span>2</span><span>4</span><span>6</span><span>8</span><span>10</span></span><span class="val"></span></li>
+    </ul>
+    <p class="n" style="margin:0.75rem 0 0">Round 1 had FLARE ahead and round 2 had one call ahead. The swing between rounds is as large as the gap between the three.</p>
+  </figure>
+
+  <h3>Hard tasks: one run each</h3>
+  <p>A logic puzzle and a scheduling function checked by 19 hidden tests. Everyone got them right; one call got there first.</p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Hard task results"><table class="stack">
+    <thead><tr><th scope="col">Task (n = 1)</th><th scope="col">FLARE</th><th scope="col">Agent</th><th scope="col">One call</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Puzzle</th><td data-label="FLARE">144 s, 6 calls, 14,166 tokens, correct</td><td data-label="Agent">331 s, 9 calls, 24,402 tokens, correct</td><td data-label="One call">54 s, 1 call, 2,712 tokens, correct</td></tr>
+      <tr><th scope="row">Function</th><td data-label="FLARE">304 s, 14 calls, 52,572 tokens, 19/19</td><td data-label="Agent">350 s, 10 calls, 31,804 tokens, 19/19</td><td data-label="One call">131 s, 5 calls, 15,647 tokens, 19/19</td></tr>
+    </tbody>
+  </table></div>
+  <p>Calls above the usual number are retries and replacements. In both FLARE runs one slow model was dropped and another model wrote an answer for a listed one. The run said so and was marked <code>degraded</code>.</p>
+  <p><a href="https://github.com/EndemicMedia/FLARE/blob/main/docs/RESEARCH.md">Read the full method, both rounds and all limits</a></p>
+</section>
+
+<section id="loses" aria-labelledby="loses-h">
+  <h2 id="loses-h">Where it loses</h2>
+  <p>If your task is on this list, use one model or a real agent.</p>
+  <dl class="loses">
+    <div><dt>Easy questions</dt><dd>One call is about four times faster, much cheaper and, in our test, as good.</dd></div>
+    <div><dt>Hard questions one good model answers</dt><dd>The panel adds waiting and tokens, as in both hard tasks above.</dd></div>
+    <div><dt>Fixing a bug in a repository</dt><dd>It cannot read files or run anything.</dd></div>
+    <div><dt>Current facts and sources</dt><dd>There is no search.</dd></div>
+    <div><dt>Code that must pass tests</dt><dd>It cannot run a test and repair the code.</dd></div>
+    <div><dt>Long multi-step work</dt><dd>Commands are flat: a command cannot contain a command. <code>let:</code> passes text between commands, but there is no planning or tool use.</dd></div>
+  </dl>
+  <h3>Before you rely on it</h3>
+  <ul class="plain">
+    <li>A panel usually takes tens of seconds and can take minutes.</li>
+    <li>With <code>vote</code>, <code>sum</code> or <code>exp</code> and three or more models, a slow model can be dropped. We have not tested whether that costs quality.</li>
+    <li>When a model fails, another may answer in its place, possibly from another vendor. It is reported. Add <code>exact</code> to send the prompt only to models you name, for confidential text.</li>
+    <li>One command makes at most 20 model calls, 4 at a time.</li>
+    <li>All models come from the <a href="https://llm.endemicmedia.com">Endemic Media relay</a>, so your prompts go there.</li>
+  </ul>
+</section>
+
+<section id="start" aria-labelledby="start-h">
+  <h2 id="start-h">Start</h2>
+  <div class="start">
+    <div>
+      <h3>In the browser</h3>
+      <p>The <a href="./app/">visual editor</a> runs FLARE in your browser and calls the relay directly. There is no FLARE server in between.</p>
+      <p>Paste your relay key (<code>rk_...</code>) under Settings; it stays in your browser. Without a key, requests work only if the relay has registered this site.</p>
+      <h3>A command, part by part</h3>
+      <p><code>model:</code> who is asked. <code>vote</code>, <code>sum</code>, <code>diff</code>, <code>comb</code>, <code>majority</code>, <code>exp</code> or <code>filter</code>: what happens to the answers. The prompt goes last, in backticks. Only the prompt is required.</p>
+      <p>To ask a large model only when two small ones differ (not measured):</p>
+      <div class="cmd"><button type="button">Copy</button><pre><code>{ flare first:auto:fast,auto:small model:auto:large,auto:thinking vote `Is 221 prime? Yes or no.` }</code></pre></div>
+    </div>
+    <div>
+      <h3>Command line</h3>
+      <p>Node 22.9 or later. Clone the <a href="https://github.com/EndemicMedia/FLARE">repository</a>, then:</p>
+      <div class="cmd"><button type="button">Copy</button><pre><code>npm install && npm run build:core
+npm link
+export RELAY_API_KEY=rk_...
+flare '{ flare model:auto,auto:large vote `Tabs or spaces?` }'</code></pre></div>
+      <p>Behind an HTTP proxy, also set <code>NODE_USE_ENV_PROXY=1</code>. <code>flare --help</code> lists the options.</p>
+      <h3>MCP server, for agents</h3>
+      <p>Add to your client's configuration and do not commit the key. It offers <code>flare_panel</code>, <code>flare_run</code> and <code>flare_models</code>. Raise the tool timeout if it is short.</p>
+      <div class="cmd"><button type="button">Copy</button><pre><code>{
+  "mcpServers": {
+    "flare": {
+      "command": "node",
+      "args": ["/path/to/FLARE/src/flareMcp.js"],
+      "env": { "RELAY_API_KEY": "rk_..." }
+    }
+  }
+}</code></pre></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <ul>
+    <li><a href="./app/">Visual editor</a></li>
+    <li><a href="./llm-comparison-tool/">LLM comparison tool</a></li>
+    <li><a href="./slopcaster/">Slopcaster</a></li>
+    <li><a href="./simple-routing/">Simple routing demo</a></li>
+    <li><a href="https://github.com/EndemicMedia/FLARE/blob/main/docs/LANGUAGE.md">Language reference</a></li>
+    <li><a href="https://github.com/EndemicMedia/FLARE/blob/main/docs/EXAMPLES.md">Examples</a></li>
+    <li><a href="https://github.com/EndemicMedia/FLARE/blob/main/docs/RESEARCH.md">Research</a></li>
+    <li><a href="https://github.com/EndemicMedia/FLARE">Source on GitHub</a></li>
+  </ul>
+  <p>FLARE stands for Fractal Language for Autonomous Recursive Expansion. Recursive (nested) commands are on the roadmap and do not work today.</p>
+</footer>
+
+<script>
+document.querySelectorAll('.cmd button').forEach(function (button) {
+  button.addEventListener('click', function () {
+    var label = function (text) {
+      button.textContent = text;
+      setTimeout(function () { button.textContent = 'Copy'; }, 1500);
+    };
+    navigator.clipboard.writeText(button.nextElementSibling.textContent)
+      .then(function () { label('Copied'); }, function () { label('Not copied'); });
+  });
+});
+</script>
 </body>
 </html>

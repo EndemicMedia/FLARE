@@ -73,6 +73,7 @@ Only the prompt is required.
 | `diff` | A model describes how the answers differ |
 | `exp` | A model expands the first answer |
 | `filter` | Drop answers under 20 characters and near-duplicates (not a quality judge) |
+| `majority` | The short answer most models gave, counted without a judge; stops as soon as more than half agree |
 
 Operations run in the order written and are not deduplicated. `sum`, `vote`, `diff` and `exp` can name their own model (`sum:auto:large`); otherwise they use the first model that answered. Several answers that no operation reduced are combined as with `comb`.
 
@@ -84,11 +85,14 @@ Operations run in the order written and are not deduplicated. `sum`, `vote`, `di
 - **`system`**: system prompt, as a backtick string
 - **`strict`**: a failed operation is an error instead of a fallback
 
-Unknown parameters are errors. Inside a prompt, write `` \` `` for a backtick, `\\` for a backslash and `\{` for a brace. `{$name}` is reserved for a later version.
+- **`first`**, **`check`**: ask one or two models first, and the listed ones only if the two differ or the check says no
+- **`let`** / **`{$name}`**: in a document, use one command's result in another (editor, library and `/process-text`)
+
+Unknown parameters are errors. Inside a prompt, write `` \` `` for a backtick, `\\` for a backslash and `\{` for a brace. `\{$name}` is literal text. See [docs/LANGUAGE.md](docs/LANGUAGE.md).
 
 A command may make at most 20 model calls, with at most 4 in flight.
 
-> **Note:** nested FLARE commands (a command inside another command's prompt) and variables are not supported — these are part of the roadmap.
+> **Note:** nested FLARE commands (a command inside another command's prompt) are not supported; they are on the roadmap. Variables link the flat commands of one text (`let:` and `{$name}`).
 
 ### 🤖 Models
 
@@ -131,6 +135,55 @@ The relay offers concrete model ids and routing aliases: `auto` (cheapest suitab
 // Vote for the best solution
 { flare model:auto:fast,auto:large vote `Best approach to database optimization` }
 ```
+
+## 🧰 FLARE as a tool (command line and MCP)
+
+An agent or a script can call a panel of models as one step. Both tools run on your machine, call the relay directly and read `RELAY_API_KEY` (and optionally `RELAY_BASE_URL`) from the environment. Neither needs the backend server. Set them up once:
+
+```bash
+npm install && npm run build:core   # in the repository
+npm link                            # optional: puts `flare` and `flare-mcp` on PATH
+export RELAY_API_KEY=rk_...
+```
+
+Without `npm link`, use `node src/flare.js` and `node src/flareMcp.js`. Behind an HTTP proxy, also set `NODE_USE_ENV_PROXY=1`.
+
+### Command line
+
+```bash
+flare '{ flare model:auto,auto:large vote `Tabs or spaces?` }'
+
+# Pass content as a variable: it is inserted as plain text, so it needs no escaping
+git diff | flare --var-file diff=- '{ flare model:auto:fast,auto:large sum `Review this diff: {$diff}` }'
+
+flare --estimate '{ flare model:a,b,c sum `Q` }'   # most model calls, asks nothing
+```
+
+The argument (or standard input) is one command, or a text whose embedded commands are all run and replaced. The result goes to standard output and warnings, such as a model that was dropped or replaced, to standard error. `--json` prints the full report, `--stream` shows the answers on standard error as they are written, `--wait-all` waits for every model, `--timeout <seconds>` limits the run. Exit status: 0 answered, 1 failed, 2 invalid input. `flare --help` lists everything.
+
+### MCP server
+
+`flare-mcp` is a Model Context Protocol server over stdio. Add it to your client's configuration, with the key in its environment (do not commit that file):
+
+```json
+{
+  "mcpServers": {
+    "flare": {
+      "command": "node",
+      "args": ["/path/to/FLARE/src/flareMcp.js"],
+      "env": { "RELAY_API_KEY": "rk_..." }
+    }
+  }
+}
+```
+
+| Tool | Arguments | Returns |
+|------|-----------|---------|
+| `flare_panel` | `prompt`; optional `models`, `operation`, `judge`, `system`, `max_tokens`, `temperature`, `exact` | One reduced answer, with warnings |
+| `flare_run` | `command`; optional `variables` | The result of a command or text |
+| `flare_models` | | Model ids |
+
+A panel usually takes tens of seconds and can take minutes. Raise your client's tool timeout if it is short; the server sends progress notifications to clients that ask for them.
 
 ## 🚀 Deployment
 
@@ -182,7 +235,7 @@ Request bodies are limited to 100 KB. Rate limits and gateway errors are retried
 
 | Endpoint | Body | Answer |
 |----------|------|--------|
-| `POST /process-flare` | `command` or `spec`, `options`, `stream` | `result`, `status`, `diagnostics`, `trace`, `usage`, `modelResponses`, `operations` |
+| `POST /process-flare` | `command` or `spec`, `options`, `variables`, `stream` | `result`, `status`, `diagnostics`, `trace`, `usage`, `modelResponses`, `operations` |
 | `POST /process-text` | `text`, `options` | `processedText`, `commands` (one report each), `status`, `usage` |
 | `POST /parse-flare` | `command` or `spec` | `parsed`, `spec`, `printed`, `estimate`, `ast` (positions) |
 | `POST /estimate` | `command`, `spec` or `text`, `options` | call estimate and whether the limits allow it |
@@ -193,9 +246,10 @@ Request bodies are limited to 100 KB. Rate limits and gateway errors are retried
 | `GET /api/info` | | description and the limits in force |
 | `GET /health` | | diagnostics |
 
-- `options` is `{ maxCalls, maxTotalCalls, concurrency, timeoutMs }`. A request can lower a server limit, never raise it.
+- `options` is `{ maxCalls, maxTotalCalls, concurrency, timeoutMs, stragglers, cache }`. A request can lower a server limit, never raise it. `stragglers: false` waits for every model; `{ quorum, graceMs }` sets when a `vote`, `sum` or `exp` goes on without the rest. `cache: true` reuses candidate answers to the same model, prompt and settings, from a memory cache the server's requests share.
+- `variables` of `/process-flare` are the values of `{$name}`, as strings.
 - `spec` is the command as data: `{ prompt, model, temp, maxTokens, system, strict, operations: [{ name, model }] }`.
-- `"stream": true` answers as server-sent events: `run-start`, `model-start`, `model-end`, `operation-start`, `operation-end`, `retry` (a call waits before it is sent again), then `result` or `error`.
+- `"stream": true` answers as server-sent events: `run-start`, `model-start`, `delta` (text as it arrives), `model-end`, `operation-start`, `operation-end`, `retry` (a call waits before it is sent again), then `result` or `error`.
 - Errors are JSON: `{ "success": false, "error": "...", "code": "..." }`. Parse errors add `start`, `end`, `line`, `column`. Status 400 is a request that cannot run (nothing was sent), 429 a relay rate limit, 502/503 a relay failure, 504 a timeout.
 
 `/process-text` runs the commands of a document in parallel and puts each result in place of its command, in the order of the text. Commands that are invalid or over the call budget stay in the text; commands that fail while running are replaced by an error note. A text with too many commands or calls is refused before anything is sent.

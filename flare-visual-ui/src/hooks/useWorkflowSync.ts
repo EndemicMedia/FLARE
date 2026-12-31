@@ -15,18 +15,12 @@ import {
   encodeWorkflowToURL,
   type WorkflowData,
 } from '../utils/workflowPersistence';
-import { stripRuntimeState } from '../utils/sanitizeWorkflow';
+import { definition, restoreResults, saveResults } from '../utils/lastResults';
 import { readTemplates, writeTemplates } from '../utils/templates';
 import { demoWorkflow } from '../constants/demoWorkflow';
-import type { FlareNode } from '../types/nodes';
-import type { FlareEdge } from '../types/edges';
 
 const SYNC_DELAY_MS = 500;
 const PREVIOUS_ID = 'tpl-before-link';
-
-/** What makes two graphs the same workflow. */
-const definition = (nodes: FlareNode[], edges: FlareEdge[]) =>
-  JSON.stringify([stripRuntimeState(nodes), edges.map((e) => [e.source, e.target, e.targetHandle ?? null])]);
 
 function keepAsTemplate(workflow: WorkflowData): void {
   writeTemplates([
@@ -63,10 +57,10 @@ export function useWorkflowSync() {
   useEffect(() => {
     if (shared.data) {
       if (shared.previous) keepAsTemplate(shared.previous);
-      loadWorkflow(shared.data);
+      loadWorkflow(restoreResults(shared.data));
     } else if (useFlareWorkflowStore.getState().nodes.length === 0) {
       const saved = loadFromLocalStorage();
-      loadWorkflow(saved && saved.nodes.length > 0 ? saved : demoWorkflow());
+      loadWorkflow(restoreResults(saved && saved.nodes.length > 0 ? saved : demoWorkflow()));
     }
     setReady(true);
   }, [loadWorkflow, shared]);
@@ -80,6 +74,7 @@ export function useWorkflowSync() {
         keepSaved.current = false;
       }
       saveToLocalStorage(nodes, edges);
+      saveResults(nodes, edges);
     }, SYNC_DELAY_MS);
     return () => clearTimeout(timer);
   }, [ready, nodes, edges, syncToURL, shared]);

@@ -138,6 +138,15 @@ export const examples: readonly FlareExample[] = [
     ),
   },
   {
+    id: 'ticket-majority',
+    title: 'Classify by majority',
+    category: 'Check',
+    description:
+      'Three samples give a one-word label, and the label most of them give wins without a judge. It stops as soon as two agree.',
+    command:
+      '{ flare model:auto:fast,auto:fast,auto:fast max:2000 temp:0.2 system:`Reply with one word only: billing, bug, feature or other.` majority `Classify this support ticket: "I was charged twice for March and the invoice page shows only one payment."` }',
+  },
+  {
     id: 'clock-hands-vote',
     title: 'Ask three times, keep the best',
     category: 'Check',
@@ -193,5 +202,40 @@ export const examples: readonly FlareExample[] = [
       'A chain: two outlines are written, a judge picks one, and that outline is expanded into a draft.',
     command:
       '{ flare model:auto:fast,auto:fast max:4000 temp:0.8 system:`Write for engineers: blameless and concrete, at most 450 words. Mark every fact you were not given as TODO. When expanding an outline, write each section in full sentences and give the action items as a table.` vote:auto:fast exp:auto:fast `Outline a postmortem, as section headings with one short line each, for this incident: our public API was down for 47 minutes on a Sunday because a TLS certificate expired; renewal had been automated, but the job had been failing for three weeks and its alerts went to a channel nobody reads.` }',
+  },
+];
+
+/** Documents of several commands, and commands the visual editor cannot draw yet. */
+export const advancedExamples: readonly (Omit<FlareExample, 'command'> & { text: string })[] = [
+  {
+    id: 'facts-then-summary',
+    title: 'Sections that build on each other',
+    category: 'Write',
+    description:
+      'The first two commands run in parallel; the third uses both results. Run the text with executeFlareDocument or the backend /process-text.',
+    text: lines(
+      '## Risks',
+      '{ flare let:risks model:auto:fast max:2000 `List three risks of moving a small team to a four-day week. One line each.` }',
+      '',
+      '## Benefits',
+      '{ flare let:benefits model:auto:fast max:2000 `List three benefits of moving a small team to a four-day week. One line each.` }',
+      '',
+      '## Recommendation',
+      '{ flare model:auto:fast max:2000 `In two sentences, should the team try it for a quarter?',
+      '',
+      'Risks:',
+      '{$risks}',
+      '',
+      'Benefits:',
+      '{$benefits}` }'
+    ),
+  },
+  {
+    id: 'ask-the-panel-if-unsure',
+    title: 'Ask the panel only when needed',
+    category: 'Decide',
+    description:
+      'One fast model answers and a second checks the answer. The three listed models are asked only when the check says no.',
+    text: '{ flare first:auto:fast check:auto:small model:auto:large,auto:small,auto:fast max:4000 vote:auto:small `A bat and a ball cost 1.10 together. The bat costs 1.00 more than the ball. What does the ball cost? Give the amount and one line of working.` }',
   },
 ];

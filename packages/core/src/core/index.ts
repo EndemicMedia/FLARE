@@ -10,3 +10,8 @@ export type {
   TraceEntry,
   RunUsage,
 } from './types.js';
+export { FlareReferenceError, type FlareReferenceErrorCode } from './errors.js';
+export { planFlareDocument, executeFlareDocument } from './document.js';
+export type { PlannedCommand, DocumentCommandResult, FlareDocumentResult, DocumentOptions } from './document.js';
+export { createMemoryCache, type AnswerCache, type CachedAnswer } from './cache.js';
+export type { Escalation } from './types.js';

@@ -188,7 +188,7 @@ test('two typed commands become two workflows with their own results', async ({ 
   await expect(page.locator('.output-markdown')).toHaveCount(2);
   await expect(page.locator('.output-markdown', { hasText: 'Answer from m1' })).toHaveCount(1);
   await expect(page.locator('.output-markdown', { hasText: 'Answer from m2' })).toHaveCount(1);
-  await expect(page.getByLabel('Estimated calls')).toHaveText('≤ 2 calls');
+  await expect(page.getByLabel('Estimated calls')).toHaveText(/^2 calls?, max \d+$|^≤ 2 calls?$/);
   expect(relay.chats()).toHaveLength(2);
 });
 

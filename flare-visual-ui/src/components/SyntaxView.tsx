@@ -12,8 +12,12 @@ const REFERENCE: [string, string][] = [
   ['max:600', 'Most tokens per answer'],
   ['system:`…`', 'System prompt'],
   ['strict', 'Fail instead of falling back'],
+  ['exact', 'Never ask a model the command does not name'],
   ['vote sum diff exp', 'Operations in order; vote:model picks the model'],
-  ['comb filter', 'Operations that call no model'],
+  ['comb filter majority', 'Operations that call no model'],
+  ['let:name', 'Name the result; {$name} in another prompt uses it'],
+  ['first:a,b', 'Ask model:… only if these two disagree'],
+  ['first:a check:j', 'Ask model:… only if j rejects the answer of a'],
 ];
 
 export const SyntaxView = ({ onClose }: { onClose: () => void }) => {

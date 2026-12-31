@@ -261,9 +261,9 @@
 .mode-button.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.15); }
 .copy-button { display: flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-m); font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
 .copy-button:hover { border-color: var(--line-strong); background: var(--surface-2); }
-.output-display { max-height: 320px; overflow-y: auto; padding: 10px var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-m); }
+.output-display { max-height: 420px; overflow-y: auto; padding: 10px var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-m); }
 .output-placeholder { padding: var(--space-4) 0; color: var(--ink-3); text-align: center; }
-.output-text { font-size: var(--text-md); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.output-text { font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .output-json { margin: 0; font: 400 var(--text-sm) / 1.55 var(--font-code); }
 
 /* ===== Image node ===== */
@@ -401,3 +401,12 @@
   cursor: pointer;
 }
 .count-btn[aria-pressed='true'] { border-color: var(--k-image); background: color-mix(in srgb, var(--k-image) 16%, var(--surface)); font-weight: 600; }
+
+/* ===== Live answers and reading view ===== */
+.live-answers { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; }
+.live-answers .output-text { color: var(--ink-2); }
+.dialog.reading-view { display: flex; flex-direction: column; width: min(860px, 100%); max-width: none; height: min(90vh, 100%); max-height: 100%; }
+.reading-body { flex: 1; min-height: 0; overflow-y: auto; }
+.reading-body .output-text, .reading-body .output-markdown { font-size: 17px; line-height: 1.7; }
+.monitor-elapsed { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.monitor-go { width: 100%; justify-content: center; margin: var(--space-2) 0; }

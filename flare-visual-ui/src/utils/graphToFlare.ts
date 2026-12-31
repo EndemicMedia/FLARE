@@ -6,6 +6,7 @@
 import {
   FlareParseError,
   parseFlareCommand,
+  planFlareDocument,
   modelOperations,
   patterns,
   printFlare,
@@ -20,6 +21,7 @@ import type {
   PostProcessingNodeData,
   TextInputNodeData,
 } from '../types/nodes';
+import { readReferences } from './references';
 import type { FlareEdge } from '../types/edges';
 import { topologicalSort } from './topologicalSort';
 import { getOperationById } from '../constants/postProcessing';
@@ -39,6 +41,8 @@ export interface CompiledWorkflow {
   models: string[];
   command: ParsedFlareCommand;
   text: string;
+  /** Positions of the workflows whose results this one uses. */
+  needs: number[];
 }
 
 export interface CompilationResult {
@@ -60,6 +64,7 @@ export function compileGraphToFlare(nodes: FlareNode[], edges: FlareEdge[]): Com
   if (imageOnly) return { success: true, flareCommand: '', workflows, errors, warnings };
 
   compilePaths(nodes, edges, workflows, errors, warnings);
+  linkCommands(workflows, errors);
 
   if (workflows.length === 0 && errors.length === 0) {
     errors.push(
@@ -82,6 +87,17 @@ export function compileGraphToFlare(nodes: FlareNode[], edges: FlareEdge[]): Com
     errors,
     warnings,
   };
+}
+
+/** `let:` and `{$name}`: which command waits for which, and what cannot be resolved. */
+function linkCommands(workflows: CompiledWorkflow[], errors: string[]): void {
+  if (!workflows.some((w) => w.command.name !== undefined || w.command.refs?.length)) return;
+  // The call limit is checked when the run starts.
+  const plan = planFlareDocument(workflows.map((w) => w.text).join('\n\n'), { maxCalls: Infinity });
+  plan.forEach(({ needs, error }, i) => {
+    workflows[i].needs = needs;
+    if (error && !errors.includes(error.message)) errors.push(error.message);
+  });
 }
 
 /** Nodes downstream of `startId`. Image nodes start a workflow of their own. */
@@ -273,17 +289,26 @@ function compilePath(
   const operations = [...extra, ...posts.map((p) => p.spec)];
 
   const temperature = commandTemperature(nodes, edges, ids, settings.temperature, temperatures, warnings);
+  [...(settings.first ?? []), ...(settings.check ? [settings.check] : [])].forEach(checkModel);
+  const asked = readReferences(prompt, 'prompt');
+  const system = readReferences(settings.system?.trim() ?? '', 'system');
+  const refs = [...system.refs, ...asked.refs];
 
   let text: string;
   try {
     text = printFlare({
+      ...(settings.name?.trim() ? { name: settings.name.trim() } : {}),
+      ...(settings.first ? { first: settings.first } : {}),
+      ...(settings.first && settings.check ? { check: settings.check } : {}),
       model: models,
       ...(temperature === undefined ? {} : { temp: temperature }),
       ...(settings.maxTokens === undefined ? {} : { maxTokens: settings.maxTokens }),
-      ...(settings.system?.trim() ? { system: settings.system } : {}),
+      ...(system.text ? { system: system.text } : {}),
+      ...(refs.length ? { refs } : {}),
       strict: Boolean(settings.strict),
+      exact: Boolean(settings.exact),
       operations,
-      prompt,
+      prompt: asked.text,
     });
   } catch (error) {
     if (error instanceof FlareParseError) throw new Error(error.message);
@@ -304,6 +329,7 @@ function compilePath(
     models,
     command: parseFlareCommand(text),
     text,
+    needs: [],
   };
 }
 
@@ -355,7 +381,7 @@ function skippedOperations(operations: OperationSpec[], models: number): string[
   const warnings: string[] = [];
   for (const { name } of operations) {
     if (name === 'filter') continue;
-    if (answers < 2 && (name === 'vote' || name === 'sum' || name === 'diff')) {
+    if (answers < 2 && (name === 'vote' || name === 'sum' || name === 'diff' || name === 'majority')) {
       const label = getOperationById(name)?.name ?? name;
       warnings.push(`${label} has only one answer to work on and will do nothing.`);
     }

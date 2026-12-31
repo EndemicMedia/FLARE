@@ -7,7 +7,7 @@ import { createEngineContext, type EngineOptions } from './provider';
 
 /** Execute a flat FLARE command with the browser's provider settings. */
 export async function executeFlareCommand(
-  command: string,
+  command: Parameters<typeof coreExecute>[0],
   options: EngineOptions = {}
 ): Promise<FlareExecutionResult> {
   return coreExecute(command, createEngineContext(options));

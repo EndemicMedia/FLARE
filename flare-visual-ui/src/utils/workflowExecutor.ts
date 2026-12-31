@@ -2,16 +2,24 @@
  * Runs a workflow: the commands of the compiler for text, relay jobs for images.
  */
 import {
+  createAllowance,
   createLimiter,
   estimateCalls,
   FlareApiError,
   FlareBudgetError,
   FlareStrictError,
+  parseFlare,
+  toFlareSpec,
+  type FlareExecutionResult,
   type HttpClient,
+  type ModelQueryResult,
 } from '@flare/core';
+import { documentLimit } from './estimate';
 import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
 import { describeError, executeFlareCommand, generateImage, imageCount, type FlareEvent } from '../engine';
 import { useRunLimits } from '../store/runLimitsStore';
+import { runSettingOptions } from '../store/runSettingsStore';
+import { resetLive, setLiveCommand, type LiveEntry } from '../store/liveStore';
 import type { ModelRun, RunWait, StepRun } from '../types/run';
 import { describeFailure } from '../engine/errorMessage';
 import { fallbackEffect, toModelRun, toRunDetails, toStepRun } from './runReport';
@@ -68,11 +76,19 @@ export async function executeWorkflow(
 
   // A command over the call limit stops the whole run before anything is sent.
   const { maxCalls } = useRunLimits.getState();
+  let planned = 0;
   for (const workflow of workflows) {
     const { total } = estimateCalls(workflow.text);
+    planned += total;
     if (total > maxCalls) {
       throw new Error(`${new FlareBudgetError(total, maxCalls).message}. Remove models or raise the limit in Settings.`);
     }
+  }
+
+  // Several commands share a limit of their own, as in a document.
+  const limit = documentLimit(maxCalls);
+  if (workflows.length > 1 && planned > limit) {
+    throw new Error(`${new FlareBudgetError(planned, limit).message}. Remove commands or models.`);
   }
 
   const results = await Promise.all([
@@ -110,7 +126,8 @@ function addModelRun(state: ModelNodeState, run: ModelRun): ModelRun {
   if (known) return Object.assign(known, run);
   state.runs.push(run);
   if (run.ok) state.texts.push(run.text ?? '');
-  else {
+  // Left out on purpose: nothing went wrong with this model.
+  else if (!run.notNeeded) {
     const error = run.error ?? 'Failed';
     state.errors.push(error.includes(run.model) ? error : `${run.model}: ${error}`);
   }
@@ -119,9 +136,12 @@ function addModelRun(state: ModelNodeState, run: ModelRun): ModelRun {
 
 const operationName = (operation: string) => getOperationById(operation)?.name ?? operation;
 
+/** A step that counts, like `majority`, has no model to name. */
+const byModel = (model: string | undefined) => (model ? ` (model ${model})` : '');
+
 function fallbackMessage(operation: string, model: string | undefined, error: string | undefined): string {
   const reason = (error ?? 'no reason given').replace(/\.$/, '');
-  return `${operationName(operation)} failed (model ${model}): ${reason}. ${fallbackEffect(operation)}`;
+  return `${operationName(operation)} failed${byModel(model)}: ${reason}. ${fallbackEffect(operation)}`;
 }
 
 /** One sentence about a command that produced nothing, and what the nodes after the failure say. */
@@ -130,7 +150,7 @@ function describeStop(error: unknown, answers: (ModelRun | undefined)[], models:
     const { operation, model } = error.report;
     const reason = describeFailure(error.report).replace(/\.$/, '');
     return {
-      message: `Strict mode: ${operation} failed (model ${model}): ${reason}.`,
+      message: `Strict mode: ${operation} failed${byModel(model)}: ${reason}.`,
       notRun: `Not run: ${operationName(operation)} failed and Strict is on.`,
     };
   }
@@ -152,8 +172,11 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
   const { maxCalls, concurrency } = useRunLimits.getState();
   // One limiter, so that the limit holds across all commands of the run.
   const limiter = createLimiter(concurrency);
+  const total = workflows.reduce((sum, w) => sum + estimateCalls(w.text).total, 0);
+  // What the estimate leaves of the shared limit is all recovery may use.
+  const callAllowance = workflows.length > 1 ? createAllowance(documentLimit(maxCalls) - total) : undefined;
   const startedAt = Date.now();
-  const progress = { done: 0, total: workflows.reduce((sum, w) => sum + estimateCalls(w.text).total, 0) };
+  const progress = { done: 0, total };
   const summary = { degraded: false, calls: 0, tokens: 0 };
   /** Calls waiting to be sent again, so that a rate limit does not look like a hang. */
   const waits = new Map<string, RunWait>();
@@ -174,133 +197,335 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
   workflows.flatMap((w) => w.outputIds).forEach((id) => store().setNodeStatus(id, 'loading'));
   tick();
 
-  await Promise.all(
-    workflows.map(async (workflow, command) => {
-      logger.debug('Executing FLARE command:', workflow.text);
-      /** By position in the model list, so that `vote` can mark its choice. */
-      const answers: (ModelRun | undefined)[] = [];
-      const startTimes = new Map<string, number>();
-      const elapsed = (key: string) => Date.now() - (startTimes.get(key) ?? Date.now());
-      const slotOf = (index: number) =>
-        workflow.modelSlots.find((s) => index >= s.start && index < s.start + s.count)!;
-      const postAt = (step: number) => workflow.postNodeIds[workflow.postSteps.indexOf(step)];
-      const addStep = (nodeId: string, run: StepRun) => {
-        const list = [...(steps.get(nodeId) ?? [])];
-        const key = JSON.stringify(run);
-        if (!list.some((r) => JSON.stringify(r) === key)) list.push(run);
-        steps.set(nodeId, list);
-        store().updateNode(nodeId, { report: list });
-      };
+  resetLive(startedAt);
+  /** One per command, started once, after the commands it refers to. */
+  const running: Promise<string | null>[] = [];
+  const start = (command: number): Promise<string | null> => (running[command] ??= runCommand(command));
 
-      const onEvent = (event: FlareEvent) => {
-        if (options.signal?.aborted) return;
-        const callKey = (kind: string, index: number) => `${command}:${kind}:${index}`;
-        if (event.type === 'retry') {
-          const key = callKey(event.kind, event.index);
-          waits.set(key, { key, model: event.model, until: Date.now() + event.delayMs, status: event.status });
-          tick();
-        } else if (event.type === 'recovery') {
-          const key = callKey(event.kind, event.index);
-          waits.set(key, { key, model: event.model, next: event.next, until: Date.now(), status: 200 });
-          tick();
-        } else if (event.type === 'model-start') {
-          const { nodeId } = slotOf(event.index);
-          const state = models.get(nodeId)!;
-          state.running++;
-          startTimes.set(`m${event.index}`, Date.now());
-          publishModelNode(nodeId, state);
-        } else if (event.type === 'model-end') {
-          waits.delete(callKey('model', event.index));
-          const { nodeId } = slotOf(event.index);
-          const state = models.get(nodeId)!;
-          state.running--;
-          state.pending--;
-          answers[event.index] = addModelRun(state, toModelRun(event.response, elapsed(`m${event.index}`)));
+  /** Resolves to the command's result, or null when there is none. */
+  async function runCommand(command: number): Promise<string | null> {
+    const workflow = workflows[command];
+    const needed = await Promise.all(workflow.needs.map(start));
+    if (options.signal?.aborted) return null;
+    const variables: Record<string, string> = {};
+    let missing: string | undefined;
+    workflow.needs.forEach((other, i) => {
+      const name = workflows[other].command.name!;
+      if (needed[i] === null) missing = name;
+      else variables[name] = needed[i];
+    });
+
+    /** By position in the model list, so that `vote` can mark its choice. */
+    const answers: (ModelRun | undefined)[] = [];
+    const responses: (ModelQueryResult | undefined)[] = [];
+    const startTimes = new Map<string, number>();
+    const elapsed = (key: string) => Date.now() - (startTimes.get(key) ?? Date.now());
+    const slotOf = (index: number) => workflow.modelSlots.find((s) => index >= s.start && index < s.start + s.count)!;
+    const postAt = (step: number) => workflow.postNodeIds[workflow.postSteps.indexOf(step)];
+    const addStep = (nodeId: string, run: StepRun) => {
+      const list = [...(steps.get(nodeId) ?? [])];
+      const key = JSON.stringify(run);
+      if (!list.some((r) => JSON.stringify(r) === key)) list.push(run);
+      steps.set(nodeId, list);
+      store().updateNode(nodeId, { report: list });
+    };
+
+    // Text as it arrives. A call may have several streams: the longest one is shown.
+    const live = new Map<string, LiveEntry>();
+    const streams = new Map<string, Map<string, string>>();
+    let finish: (() => void) | undefined;
+    let flushing: ReturnType<typeof setTimeout> | undefined;
+    const publish = () => {
+      clearTimeout(flushing);
+      flushing = undefined;
+      setLiveCommand(command, { outputIds: workflow.outputIds, entries: [...live.values()], finish });
+    };
+    const soon = () => {
+      flushing ??= setTimeout(publish, 100);
+    };
+    const show = (key: string, label: string, model: string) => {
+      if (!live.has(key)) live.set(key, { key: `${command}:${key}`, label, model, text: '', startedAt: Date.now() });
+      return live.get(key)!;
+    };
+    const ended = (key: string, failed: boolean) => {
+      const entry = live.get(key);
+      if (!entry) return;
+      entry.durationMs = Date.now() - entry.startedAt;
+      entry.failed = failed;
+    };
+    const kindLabel = { model: 'Answer', first: 'Quick answer', check: 'Check', operation: 'Step' } as const;
+
+    const control = new AbortController();
+    const stop = () => control.abort(options.signal?.reason);
+    options.signal?.addEventListener('abort', stop, { once: true });
+    /** Set once the user goes on without the other models. */
+    let early: number[] | undefined;
+    let operating = false;
+    const offer = () => {
+      const some = responses.some((r) => r?.success);
+      const waiting = answers.filter(Boolean).length < workflow.models.length;
+      finish =
+        some && waiting && !operating && !early
+          ? () => {
+              early = workflow.models.flatMap((_, i) => (responses[i]?.success ? [i] : []));
+              finish = undefined;
+              control.abort(new DOMException('Using the answers so far', 'AbortError'));
+              publish();
+            }
+          : undefined;
+    };
+
+    const onModelEnd = (index: number, response: ModelQueryResult) => {
+      const { nodeId } = slotOf(index);
+      const state = models.get(nodeId)!;
+      // A model dropped while it waited for its turn never started, and cost nothing.
+      const started = startTimes.has(`m${index}`);
+      if (started) state.running--;
+      state.pending--;
+      responses[index] = response;
+      answers[index] = addModelRun(state, toModelRun(response, started ? elapsed(`m${index}`) : undefined));
+      progress.done++;
+      summary.calls += response.recovery?.length ?? (started ? 1 : 0);
+      publishModelNode(nodeId, state);
+      tick();
+    };
+
+    /** `replay` is the run over the answers so far: its model events are old news. */
+    const listen = (replay: boolean) => (event: FlareEvent) => {
+      if (options.signal?.aborted || (!replay && early)) return;
+      const callKey = (kind: string, index: number) => `${command}:${kind}:${index}`;
+      if (event.type === 'retry') {
+        const key = callKey(event.kind, event.index);
+        waits.set(key, { key, model: event.model, until: Date.now() + event.delayMs, status: event.status });
+        tick();
+      } else if (event.type === 'recovery') {
+        const key = callKey(event.kind, event.index);
+        waits.set(key, { key, model: event.model, next: event.next, until: Date.now(), status: 200 });
+        tick();
+      } else if (event.type === 'delta') {
+        const key = `${event.kind}${event.index}`;
+        const entry = show(key, `${kindLabel[event.kind]} ${event.index + 1}`, event.asked);
+        const texts = streams.get(key) ?? new Map<string, string>();
+        streams.set(key, texts.set(event.stream, (texts.get(event.stream) ?? '') + event.text));
+        const longest = [...texts.values()].reduce((a, b) => (b.length > a.length ? b : a));
+        if (longest === texts.get(event.stream)) {
+          entry.text = longest;
+          entry.model = event.asked;
+        }
+        soon();
+      } else if (event.type === 'model-start') {
+        if (replay) return;
+        const { nodeId } = slotOf(event.index);
+        const state = models.get(nodeId)!;
+        state.running++;
+        startTimes.set(`m${event.index}`, Date.now());
+        show(`model${event.index}`, `Answer ${event.index + 1}`, event.model);
+        publishModelNode(nodeId, state);
+        publish();
+      } else if (event.type === 'model-end') {
+        if (replay) return;
+        waits.delete(callKey('model', event.index));
+        const { response, index } = event;
+        if (response.success) {
+          const entry = show(`model${index}`, `Answer ${index + 1}`, response.model);
+          entry.text = response.response!;
+          entry.model = response.answeredBy ?? response.model;
+        }
+        ended(`model${index}`, !response.success);
+        onModelEnd(index, response);
+        offer();
+        publish();
+      } else if (event.type === 'escalation') {
+        const spent = event.escalation.responses.reduce((sum, r) => sum + (r.recovery?.length ?? (r.cached ? 0 : 1)), 0);
+        const check = workflow.command.check === undefined ? 0 : 1;
+        summary.calls += spent + check;
+        progress.done += event.escalation.responses.length + check;
+        tick();
+      } else if (event.type === 'operation-start') {
+        operating = true;
+        offer();
+        publish();
+        startTimes.set(`o${event.index}`, Date.now());
+        const id = postAt(event.index);
+        if (id) store().setNodeStatus(id, 'loading');
+      } else if (event.type === 'operation-end') {
+        const { report, index } = event;
+        waits.delete(callKey('operation', index));
+        ended(`operation${index}`, report.outcome === 'fallback');
+        soon();
+        if (report.model) {
           progress.done++;
-          summary.calls += event.response.recovery?.length ?? 1;
-          publishModelNode(nodeId, state);
+          summary.calls += report.recovery?.length ?? 1;
           tick();
-        } else if (event.type === 'operation-start') {
-          startTimes.set(`o${event.index}`, Date.now());
-          const id = postAt(event.index);
-          if (id) store().setNodeStatus(id, 'loading');
-        } else if (event.type === 'operation-end') {
-          const { report, index } = event;
-          waits.delete(callKey('operation', index));
-          if (report.model) {
-            progress.done++;
-            summary.calls += report.recovery?.length ?? 1;
-            tick();
-          }
-          // A failed vote chose nothing: the first answer is only what is left.
-          const chosen = report.outcome === 'fallback' ? undefined : report.choice?.modelIndex;
-          if (chosen !== undefined && answers[chosen]) {
-            answers[chosen]!.winner = true;
-            const { nodeId } = slotOf(chosen);
-            publishModelNode(nodeId, models.get(nodeId)!);
-          }
-          const id = postAt(index);
-          if (!id) return;
-          const step = toStepRun(report, startTimes.has(`o${index}`) ? elapsed(`o${index}`) : undefined);
-          const failed = report.outcome === 'fallback';
-          // The step's own line says what happened: no second message on the node.
-          addStep(id, failed && workflow.command.strict ? { ...step, strict: true } : step);
-          store().setNodeStatus(id, failed ? 'error' : 'completed');
         }
-      };
-
-      try {
-        const execution = await executeFlareCommand(workflow.text, { ...options, maxCalls, limiter, onEvent });
-        if (options.signal?.aborted) return;
-        const { result, operations, diagnostics, usage } = execution;
-        const details = toRunDetails(execution, Date.now() - startedAt);
-        summary.degraded ||= execution.status === 'degraded';
-        summary.tokens += usage.tokens;
-
-        const notices = execution.modelResponses
-          .filter((r) => !r.success)
-          .map((r) => `Model ${r.model} failed: ${describeFailure(r)}`);
-        for (const report of operations) {
-          if (report.outcome !== 'fallback') continue;
-          notices.push(fallbackMessage(report.operation, report.model, describeFailure(report)));
+        // A failed vote chose nothing: the first answer is only what is left.
+        let chosen = report.outcome === 'applied' ? report.choice?.modelIndex : undefined;
+        if (chosen !== undefined && replay) chosen = early![chosen];
+        if (chosen !== undefined && answers[chosen]) {
+          answers[chosen]!.winner = true;
+          const { nodeId } = slotOf(chosen);
+          publishModelNode(nodeId, models.get(nodeId)!);
         }
-        notices.push(...diagnostics.filter((d) => d.code === 'answer_truncated').map((d) => d.message));
-
-        // A step without a model call of its own reports only here.
-        workflow.postNodeIds.forEach((id) => {
-          if (store().getNode(id)?.data.status !== 'error') store().setNodeStatus(id, 'completed');
-        });
-        const last = workflow.postNodeIds[workflow.postNodeIds.length - 1];
-        if (workflow.outputIds.length === 0 && last) store().updateNode(last, { result });
-        for (const id of workflow.outputIds) {
-          const warning = notices.join('\n') || undefined;
-          store().updateNode(id, { content: result, warning, details, ranCommand: workflow.text });
-          store().setNodeStatus(id, 'completed', result);
-        }
-      } catch (error: unknown) {
-        if (options.signal?.aborted) return;
-        const { message, notRun } = describeStop(error, answers, workflow.models.length);
-        errors.push(message);
-        summary.degraded = true;
-        for (const { nodeId, count } of workflow.modelSlots) {
-          const state = models.get(nodeId)!;
-          // A refusal before the run started leaves no events behind.
-          if (state.runs.length === 0) state.pending = Math.max(0, state.pending - count);
-          // Answers that arrived before a later step failed stay visible, and a model
-          // that failed keeps its own reason.
-          if (state.texts.length === 0 && state.errors.length === 0) {
-            store().setNodeStatus(nodeId, 'error', null, message);
-          }
-        }
-        for (const id of workflow.postNodeIds) {
-          const status = store().getNode(id)?.data.status;
-          // A step that ran, or failed, already says so itself.
-          if (status !== 'completed' && status !== 'error') store().setNodeStatus(id, 'idle', null, notRun);
-        }
-        workflow.outputIds.forEach((id) => store().setNodeStatus(id, 'error', null, notRun));
+        const id = postAt(index);
+        if (!id) return;
+        const step = toStepRun(report, startTimes.has(`o${index}`) ? elapsed(`o${index}`) : undefined);
+        const failed = report.outcome === 'fallback';
+        // The step's own line says what happened: no second message on the node.
+        addStep(id, failed && workflow.command.strict ? { ...step, strict: true } : step);
+        store().setNodeStatus(id, failed ? 'error' : 'completed');
       }
-    })
-  );
+    };
+
+    /** The same command over the answers that arrived: no model is asked again. */
+    const goOn = async (): Promise<FlareExecutionResult> => {
+      const kept = early!;
+      workflow.models.forEach((model, index) => {
+        if (answers[index]) return;
+        ended(`model${index}`, true);
+        onModelEnd(index, {
+          model,
+          success: false,
+          errorCode: 'dropped',
+          error: 'Not waited for: you went on with the answers so far',
+          ...(live.get(`model${index}`)?.text ? { partial: live.get(`model${index}`)!.text } : {}),
+        });
+      });
+      publish();
+      const spec = toFlareSpec(parseFlare(workflow.text));
+      delete spec.first;
+      delete spec.check;
+      let next = 0;
+      // The engine looks the models up in order, so this hands each its own answer.
+      const cache = {
+        get: () => {
+          const { response, answeredBy } = responses[kept[next++]]!;
+          return { response: response!, answeredBy };
+        },
+        set: () => {},
+      };
+      const rest = await executeFlareCommand(
+        { ...spec, model: kept.map((i) => workflow.models[i]) },
+        // A majority is still one of all the models asked, not of the answers kept.
+        { ...options, maxCalls, limiter, callAllowance, variables, cache, majorityAsked: workflow.models.length, onEvent: listen(true) }
+      );
+      const all = responses as ModelQueryResult[];
+      const note = `Used ${kept.length} of ${workflow.models.length} answers: you did not wait for the others`;
+      const used = all.reduce(
+        (sum, r, i) => ({
+          // A model that never got its turn was not called.
+          calls: sum.calls + (r.recovery?.length ?? (startTimes.has(`m${i}`) ? 1 : 0)),
+          tokens: sum.tokens + (r.usage?.total_tokens ?? 0),
+          promptTokens: sum.promptTokens + (r.usage?.prompt_tokens ?? 0),
+          completionTokens: sum.completionTokens + (r.usage?.completion_tokens ?? 0),
+        }),
+        rest.usage
+      );
+      return {
+        ...rest,
+        modelResponses: all,
+        operations: rest.operations.map((report) => ({
+          ...report,
+          ...(report.choice?.modelIndex === undefined
+            ? {}
+            : { choice: { ...report.choice, modelIndex: kept[report.choice.modelIndex] } }),
+        })),
+        status: 'degraded',
+        diagnostics: [
+          ...rest.diagnostics.filter((d) => d.modelIndex === undefined && d.code !== 'answers_cached'),
+          { severity: 'warning', code: 'model_dropped', message: note },
+        ],
+        usage: used,
+      };
+    };
+
+    try {
+      if (missing) throw new Error(`Not run: it uses {$${missing}}, which has no result.`);
+      logger.debug('Executing FLARE command:', workflow.text);
+      let execution: FlareExecutionResult;
+      try {
+        execution = await executeFlareCommand(workflow.text, {
+          ...options,
+          ...runSettingOptions(),
+          signal: control.signal,
+          maxCalls,
+          limiter,
+          callAllowance,
+          variables,
+          onEvent: listen(false),
+        });
+      } catch (error) {
+        if (!early || options.signal?.aborted) throw error;
+        execution = await goOn();
+      }
+      if (options.signal?.aborted) return null;
+      const { result, operations, diagnostics, usage } = execution;
+      const details = toRunDetails(execution, Date.now() - startedAt);
+      // The times seen here: a run over the answers so far has none of its own.
+      details.models = details.models.map((run, i) => ({ ...run, durationMs: answers[i]?.durationMs ?? run.durationMs }));
+      summary.degraded ||= execution.status === 'degraded';
+      summary.tokens += usage.tokens;
+
+      const notices = execution.modelResponses
+        // Not needed: nothing went wrong.
+        .filter((r) => !r.success && r.errorCode !== 'not_needed')
+        .map((r) =>
+          r.errorCode === 'dropped'
+            ? `Model ${r.model} was dropped. ${describeFailure(r)}`
+            : `Model ${r.model} failed: ${describeFailure(r)}`
+        );
+      for (const report of operations) {
+        if (report.outcome !== 'fallback') continue;
+        notices.push(fallbackMessage(report.operation, report.model, describeFailure(report)));
+      }
+      const said = ['answer_truncated', 'model_substituted', 'check_failed'];
+      notices.push(...diagnostics.filter((d) => said.includes(d.code)).map((d) => d.message));
+
+      // A step without a model call of its own reports only here.
+      workflow.postNodeIds.forEach((id) => {
+        if (store().getNode(id)?.data.status !== 'error') store().setNodeStatus(id, 'completed');
+      });
+      const last = workflow.postNodeIds[workflow.postNodeIds.length - 1];
+      if (workflow.outputIds.length === 0 && last) store().updateNode(last, { result });
+      // A result that used others is out of date when one of them changes.
+      const ran = [...workflow.needs.map((i) => workflows[i].text), workflow.text].join('\n\n');
+      for (const id of workflow.outputIds) {
+        const warning = notices.join('\n') || undefined;
+        store().updateNode(id, { content: result, warning, details, ranCommand: ran });
+        store().setNodeStatus(id, 'completed', result);
+      }
+      return result;
+    } catch (error: unknown) {
+      if (options.signal?.aborted) return null;
+      const { message, notRun } = describeStop(error, answers, workflow.models.length);
+      errors.push(message);
+      summary.degraded = true;
+      for (const { nodeId, count } of workflow.modelSlots) {
+        const state = models.get(nodeId)!;
+        // A refusal before the run started leaves no events behind.
+        if (state.runs.length === 0) state.pending = Math.max(0, state.pending - count);
+        // Answers that arrived before a later step failed stay visible, and a model
+        // that failed keeps its own reason.
+        if (state.texts.length === 0 && state.errors.length === 0) {
+          store().setNodeStatus(nodeId, 'error', null, message);
+        }
+      }
+      for (const id of workflow.postNodeIds) {
+        const status = store().getNode(id)?.data.status;
+        // A step that ran, or failed, already says so itself.
+        if (status !== 'completed' && status !== 'error') store().setNodeStatus(id, 'idle', null, notRun);
+      }
+      workflow.outputIds.forEach((id) => store().setNodeStatus(id, 'error', null, notRun));
+      return null;
+    } finally {
+      clearTimeout(flushing);
+      finish = undefined;
+      setLiveCommand(command, { outputIds: workflow.outputIds, entries: [] });
+      options.signal?.removeEventListener('abort', stop);
+    }
+  }
+
+  await Promise.all(workflows.map((_, command) => start(command)));
+  resetLive();
   if (options.signal?.aborted) return [];
 
   store().setRunReport({

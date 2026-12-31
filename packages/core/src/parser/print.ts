@@ -1,7 +1,7 @@
 /**
  * Write a command from data, escaped so that it parses back to the same spec.
  */
-import type { FlareSpecInput } from '../types/index.js';
+import type { FlareSpecInput, Reference } from '../types/index.js';
 import { escapeFlarePrompt } from './escape.js';
 import { toFlareSpec } from './spec.js';
 
@@ -11,6 +11,17 @@ function decimal(value: number): string {
   return exponent === undefined
     ? mantissa
     : `0.${'0'.repeat(Number(exponent) - 1)}${mantissa.replace('.', '')}`;
+}
+
+/** Escape everything but the references. */
+function text(value: string, refs: Reference[] = []): string {
+  let out = '';
+  let copied = 0;
+  for (const { start, end } of refs) {
+    out += escapeFlarePrompt(value.slice(copied, start)) + value.slice(start, end);
+    copied = end;
+  }
+  return out + escapeFlarePrompt(value.slice(copied));
 }
 
 /**
@@ -25,11 +36,16 @@ function decimal(value: number): string {
 export function printFlare(input: FlareSpecInput): string {
   const spec = toFlareSpec(input);
   const parts = ['flare'];
+  const refs = (field: Reference['in']) => spec.refs?.filter((r) => r.in === field);
+  if (spec.name !== undefined) parts.push(`let:${spec.name}`);
+  if (spec.first) parts.push(`first:${spec.first.join(',')}`);
+  if (spec.check !== undefined) parts.push(`check:${spec.check}`);
   if (input.model) parts.push(`model:${spec.model.join(',')}`);
   if (spec.temp !== undefined) parts.push(`temp:${decimal(spec.temp)}`);
   if (spec.maxTokens !== undefined) parts.push(`max:${spec.maxTokens}`);
-  if (spec.system !== undefined) parts.push(`system:\`${escapeFlarePrompt(spec.system)}\``);
+  if (spec.system !== undefined) parts.push(`system:\`${text(spec.system, refs('system'))}\``);
   if (spec.strict) parts.push('strict');
+  if (spec.exact) parts.push('exact');
   for (const { name, model } of spec.operations) parts.push(model ? `${name}:${model}` : name);
-  return `{ ${parts.join(' ')} \`${escapeFlarePrompt(spec.prompt)}\` }`;
+  return `{ ${parts.join(' ')} \`${text(spec.prompt, refs('prompt'))}\` }`;
 }

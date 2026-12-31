@@ -130,10 +130,13 @@ test.describe('every gallery example', () => {
       await page.getByRole('button', { name: /Show Syntax/ }).click();
       await expect(page.getByLabel('FLARE command')).toHaveValue(printFlare(parseFlare(example.command)));
       await page.getByRole('button', { name: 'Close syntax pane' }).click();
-      await expect(page.getByLabel('Estimated calls')).toHaveText(new RegExp(`^≤ ${calls} calls?$`));
+      await expect(page.getByLabel('Estimated calls')).toHaveText(new RegExp(`^(≤ ${calls} calls?|${calls} calls?, max \\d+)$`));
 
       await compare(page, relay, example.command);
-      expect(relay.chats()).toHaveLength(calls);
+      // The mock answers one model the same way each time, and identical answers need no judge.
+      const { model, operations } = parseFlare(example.command);
+      const same = model.length > 1 && new Set(model).size === 1 && operations[0]?.name === 'vote';
+      expect(relay.chats()).toHaveLength(same ? calls - 1 : calls);
     });
   }
 

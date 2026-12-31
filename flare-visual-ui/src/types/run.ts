@@ -7,12 +7,22 @@ export interface ModelRun {
   ok: boolean;
   answeredBy?: string;
   text?: string;
+  /** What a model that was not waited for had written so far. */
+  partial?: string;
   error?: string;
   tokens?: number;
   durationMs?: number;
   truncated?: boolean;
+  /** Not waited for: the run went on without this answer. */
+  dropped?: boolean;
+  /** Another model was asked in place of `model`. */
+  substituted?: boolean;
   /** Set when recovery had to ask more than once. */
   asks?: number;
+  /** Not asked, or not waited for, because the outcome was already decided. */
+  notNeeded?: boolean;
+  /** Taken from an earlier run: no call was made. */
+  cached?: boolean;
   /** `vote` returned this answer. */
   winner?: boolean;
 }
@@ -25,8 +35,16 @@ export interface StepRun {
   /** For `vote`: which answer is the result (1-based), and the model that wrote it. */
   chosen?: number;
   chosenModel?: string;
+  /** `vote` was skipped because all answers were the same. */
+  identical?: boolean;
+  /** Skipped because the first answer was enough. */
+  notNeeded?: boolean;
+  /** Another model was asked in place of `model`. */
+  substituted?: boolean;
   /** For `filter`: answers removed (1-based) and why. */
   dropped?: { answer: number; reason: 'short' | 'duplicate' }[];
+  /** For `majority`: how often the answer taken was given. */
+  votes?: { count: number; of: number };
   error?: string;
   tokens?: number;
   durationMs?: number;
@@ -51,6 +69,8 @@ export interface RunDetails {
   completionTokens: number;
   durationMs: number;
   models: ModelRun[];
+  /** The answers of `first:`, asked before the listed models. */
+  first?: ModelRun[];
   steps: StepRun[];
   notes: RunNote[];
 }

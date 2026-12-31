@@ -36,7 +36,11 @@ export function setupInfoRoute(app, config = serverConfig) {
         temp: '0 to 2; 1 is sent when omitted',
         max: 'Most tokens of an answer (max_tokens)',
         system: 'System prompt, as a backtick string',
-        strict: 'A failed operation is an error instead of a fallback'
+        strict: 'A failed operation is an error instead of a fallback',
+        exact: 'Only the models named in the command are asked',
+        let: 'Name the result, for {$name} in other commands of a /process-text document',
+        first: 'Models asked before the listed ones: two that may agree, or one with check',
+        check: 'Model that accepts or rejects the answer of first'
       },
       // Routing aliases; any model id the relay offers is accepted (GET /models).
       supportedModels: ['auto', 'auto:fast', 'auto:large'],
@@ -46,7 +50,13 @@ export function setupInfoRoute(app, config = serverConfig) {
         comb: 'Combine responses without summarizing',
         diff: 'Analyze differences between responses',
         exp: 'Expand responses with additional detail',
-        filter: 'Drop very short and near-duplicate responses'
+        filter: 'Drop very short and near-duplicate responses',
+        majority: 'The answer most models gave, without a judge'
+      },
+      requestFields: {
+        variables: 'Values of {$name} for /process-flare',
+        'options.stragglers': 'false to wait for every model, or { quorum, graceMs }',
+        'options.cache': 'true to reuse candidate answers of the same model, prompt and settings'
       },
       limits: {
         bodySize: config.bodyLimit,

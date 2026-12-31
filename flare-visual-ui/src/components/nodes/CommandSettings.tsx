@@ -1,6 +1,6 @@
 /**
  * Settings of the whole command: temperature, max tokens, system prompt and
- * strict. Folded away; the header shows what differs from the defaults.
+ * strict and exact. Folded away; the header shows what differs from the defaults.
  */
 import { useState } from 'react';
 import { FiChevronDown, FiChevronRight } from 'react-icons/fi';
@@ -8,6 +8,49 @@ import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
 import { modelNodesOf, temperatureFromParameter } from '../../utils/graphToFlare';
 import type { FlareNode, TextInputNodeData } from '../../types/nodes';
 import type { FlareEdge } from '../../types/edges';
+import { SingleModelSelector } from './SingleModelSelector';
+
+/** Cheap models to start from; any can be chosen. */
+const FIRST = { agree: ['auto:fast', 'auto:small'], check: 'auto:small' };
+
+/** `first:`: try a cheaper way before asking the connected models. */
+function Escalation({ id, data }: { id: string; data: TextInputNodeData }) {
+  const updateNode = useFlareWorkflowStore((state) => state.updateNode);
+  const mode = !data.first ? 'off' : data.check === undefined ? 'agree' : 'check';
+  const choose = (next: string) =>
+    updateNode(id, {
+      first: next === 'off' ? undefined : next === 'agree' ? FIRST.agree : [data.first?.[0] ?? FIRST.agree[0]],
+      check: next === 'check' ? FIRST.check : undefined,
+    });
+  const setFirst = (index: number, model: string) =>
+    updateNode(id, { first: data.first!.map((old, i) => (i === index ? model : old)) });
+
+  return (
+    <div className="param-row">
+      <label className="param-label" htmlFor={`${id}-escalation`}>
+        Ask the connected models
+      </label>
+      <select id={`${id}-escalation`} className="param-input" value={mode} onChange={(e) => choose(e.target.value)}>
+        <option value="off">Always</option>
+        <option value="agree">Only if two quick models disagree</option>
+        <option value="check">Only if a check rejects a quick answer</option>
+      </select>
+      {data.first?.map((model, i) => (
+        <div key={i}>
+          <span className="param-help">{mode === 'check' ? 'Quick model' : `Quick model ${i + 1}`}</span>
+          <SingleModelSelector selectedModel={model} onModelChange={(next) => setFirst(i, next)} />
+        </div>
+      ))}
+      {data.check !== undefined && (
+        <div>
+          <span className="param-help">Checked by</span>
+          <SingleModelSelector selectedModel={data.check} onModelChange={(check) => updateNode(id, { check })} />
+        </div>
+      )}
+      {mode === 'agree' && <span className="param-help">Suits short answers: they must be the same.</span>}
+    </div>
+  );
+}
 
 const stopPropagation = (e: React.MouseEvent) => e.stopPropagation();
 
@@ -46,6 +89,9 @@ export function CommandSettings({ id, data }: { id: string; data: TextInputNodeD
     data.maxTokens === undefined ? null : `max ${data.maxTokens}`,
     data.system ? 'system' : null,
     data.strict ? 'strict' : null,
+    data.exact ? 'exact' : null,
+    data.name ? `name ${data.name}` : null,
+    data.first ? 'quick first' : null,
   ].filter(Boolean);
 
   return (
@@ -136,6 +182,33 @@ export function CommandSettings({ id, data }: { id: string; data: TextInputNodeD
             />
             <span>Strict: fail instead of falling back when a vote or summary fails</span>
           </label>
+
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={Boolean(data.exact)}
+              onChange={(e) => updateNode(id, { exact: e.target.checked || undefined })}
+            />
+            <span>Only these models: never send the prompt to a fallback model</span>
+          </label>
+
+          <label className="param-row">
+            <span className="param-label">Name of the result</span>
+            <input
+              type="text"
+              className="param-input"
+              placeholder="e.g. risks"
+              value={data.name ?? ''}
+              onChange={(e) => updateNode(id, { name: e.target.value.replace(/[^A-Za-z0-9_-]/g, '') || undefined })}
+            />
+            <span className="param-help">
+              {data.name
+                ? `Another prompt can use it as {$${data.name}}. It runs after this one.`
+                : 'Lets another prompt use this result.'}
+            </span>
+          </label>
+
+          <Escalation id={id} data={data} />
         </div>
       )}
     </div>

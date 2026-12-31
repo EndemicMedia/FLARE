@@ -46,6 +46,10 @@ export interface ChatOptions {
   timeoutMs?: number;
   /** Times `chatToEnd` asks when the stream breaks; the default is the retry policy's. */
   streamAttempts?: number;
+  /** The relay accepted the request; the answer may still be on its way. */
+  onResponse?: () => void;
+  /** Text as it arrives; `broken` counts the streams given up before this one. */
+  onDelta?: (text: string, broken: number) => void;
 }
 
 interface Choice {
@@ -206,6 +210,7 @@ export async function chatStream(
   });
   const fail = (code: string, message: string, type?: string) =>
     new FlareApiError({ status: response.status, code, message, type, model: base.model });
+  options.onResponse?.();
   if (!response.data) throw fail('invalid_response', 'Received invalid response from API');
   // Asked to stream, answered in one body: read it as a plain completion.
   if (typeof (response.data as ReadableStream).getReader !== 'function') {
@@ -272,8 +277,17 @@ export async function chatToEnd(
     const rest: ProviderConfig = { ...provider, retry: { ...provider.retry, attempts: attempts - broken } };
     const onRetry = options.onRetry;
     try {
-      return await chatStream(httpClient, rest, request, () => {}, {
+      const { onDelta } = options;
+      const piece = (text: string) => {
+        try {
+          if (!options.signal?.aborted) onDelta?.(text, broken);
+        } catch {
+          // A listener must not break the request.
+        }
+      };
+      return await chatStream(httpClient, rest, request, piece, {
         signal: options.signal,
+        onResponse: options.onResponse,
         timeoutMs: options.timeoutMs,
         onRetry: onRetry && ((retry) => onRetry({ ...retry, attempt: retry.attempt + broken })),
       });

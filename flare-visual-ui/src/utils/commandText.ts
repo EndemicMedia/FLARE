@@ -17,7 +17,7 @@ function parse(command: string): FlareAst | null {
 }
 
 const paramKind = (key: string): TokenKind =>
-  key === 'model' ? 'model' : ['temp', 'temperature', 'max', 'system', 'strict'].includes(key) ? 'setting' : 'operation';
+  key === 'model' ? 'model' : ['temp', 'temperature', 'max', 'system', 'strict', 'exact', 'let', 'first', 'check'].includes(key) ? 'setting' : 'operation';
 
 /** The words of one valid command, at offsets into it. */
 function commandMarks(command: string, ast: FlareAst): [start: number, end: number, kind: TokenKind][] {
@@ -57,6 +57,7 @@ const STEPS: Record<string, string> = {
   exp: 'one model expands the first',
   comb: 'they are joined together',
   filter: 'short and repeated ones are dropped',
+  majority: 'the answer most of them gave is taken',
 };
 
 /** "Asks 2 models, then a judge picks the best one." */
@@ -67,8 +68,13 @@ function readOne(ast: FlareAst): string {
   const steps = ast.operations
     .filter((o) => asked > 1 || (modelOperations.has(o.name) && o.name === 'exp'))
     .map((o) => (asked === 1 ? 'one model expands the answer' : STEPS[o.name]));
-  if (steps.length === 0) return asked === 1 ? `${ask} and shows the answer.` : `${ask} and shows every answer.`;
-  return `${ask}, then ${steps.join(', then ')}.`;
+  const then =
+    steps.length === 0
+      ? `${ask} and shows ${asked === 1 ? 'the answer' : 'every answer'}.`
+      : `${ask}, then ${steps.join(', then ')}.`;
+  if (!ast.first) return then;
+  const unless = ast.check ? `${ast.check} accepts the answer of ${ast.first[0]}` : `${ast.first.join(' and ')} agree`;
+  return `Stops if ${unless}. Otherwise it ${then[0].toLowerCase()}${then.slice(1)}`;
 }
 
 /** What running the text would do, in words; null when it holds no valid command. */

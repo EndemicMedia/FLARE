@@ -15,8 +15,11 @@ export const patterns = {
   /** Parameter splitting (whitespace) */
   parameterSplit: /\s+/,
 
-  /** `{$name}`, reserved for a later version */
-  reference: /\{\$[A-Za-z_][A-Za-z0-9_-]*\}/,
+  /** `{$name}`, a reference to the result of the command with `let:name` */
+  reference: /\{\$([A-Za-z_][A-Za-z0-9_-]*)\}/,
+
+  /** A name as `let:` takes it */
+  name: /^[A-Za-z_][A-Za-z0-9_-]*$/,
 
   /** A model id as it can be written in a command */
   modelId: /^[^\s,`{}]+$/,
@@ -37,6 +40,7 @@ export const postProcessingCommands = new Set([
   'diff',   // Difference analysis
   'exp',    // Expansion
   'filter', // Filtering
+  'majority', // Counting equal short answers
 ]);
 
 /** Operations that call a model, and so may name one */

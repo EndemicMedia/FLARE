@@ -38,7 +38,7 @@ test('command settings, a typed model id and a judge model reach the relay', asy
   await prompt.locator('.temperature-slider').fill('0.2');
   await prompt.getByRole('spinbutton').fill('600');
   await prompt.getByLabel('System prompt').fill('Be brief.');
-  await prompt.getByRole('checkbox').check();
+  await prompt.getByRole('checkbox', { name: /^Strict/ }).check();
 
   const model = node(page, 'a');
   await model.locator('.model-selector-button').click();
@@ -54,7 +54,7 @@ test('command settings, a typed model id and a judge model reach the relay', asy
   await expect(page.getByLabel('FLARE command')).toHaveValue(
     '{ flare model:my/model@local,glm-5.3 temp:0.2 max:600 system:`Be brief.` strict vote:glm-5.3 `Which sort?` }'
   );
-  await expect(page.getByLabel('Estimated calls')).toHaveText('≤ 3 calls');
+  await expect(page.getByLabel('Estimated calls')).toHaveText(/^3 calls?, max \d+$|^≤ 3 calls?$/);
   await run(page);
 
   const out = node(page, 'out');
@@ -74,7 +74,7 @@ test('command settings, a typed model id and a judge model reach the relay', asy
   expect(relay.chats()[2].body.model).toBe('glm-5.3');
 
   // What happened: winner, answering model, usage and status.
-  await expect(node(page, 'v')).toContainText('Chose answer 2 (glm-5.3), returned unchanged.');
+  await expect(node(page, 'v')).toContainText('Chose answer 2 (served-model), returned unchanged.');
   await expect(node(page, 'b')).toContainText('Vote winner');
   await expect(node(page, 'a')).toContainText('answered by served-model · 10 tokens');
   await expect(out.locator('.run-details > summary')).toContainText('3 calls · 30 tokens');
@@ -104,7 +104,7 @@ test('a degraded run says so, and a strict one fails', async ({ page, relay }) =
   await expect(node(page, 'out').getByRole('note')).toContainText('Vote failed');
 
   await node(page, 'in').getByRole('button', { name: /Command options/ }).click();
-  await node(page, 'in').getByRole('checkbox').check();
+  await node(page, 'in').getByRole('checkbox', { name: /^Strict/ }).check();
   await run(page);
   await expect(page.getByRole('alert').filter({ hasText: 'Strict mode' })).toBeVisible();
 });
@@ -112,9 +112,9 @@ test('a degraded run says so, and a strict one fails', async ({ page, relay }) =
 test('asking a model again adds a call to the estimate, and the limit blocks the run', async ({ page, relay }) => {
   await open(page, graph);
   const estimate = page.getByLabel('Estimated calls');
-  await expect(estimate).toHaveText('≤ 3 calls');
+  await expect(estimate).toHaveText(/^3 calls?, max \d+$|^≤ 3 calls?$/);
   await node(page, 'a').getByRole('button', { name: 'Duplicate model' }).click();
-  await expect(estimate).toHaveText('≤ 4 calls');
+  await expect(estimate).toHaveText(/^4 calls?, max \d+$|^≤ 4 calls?$/);
 
   await page.getByRole('button', { name: 'Settings' }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings' });

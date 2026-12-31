@@ -5,6 +5,7 @@ import {
   findFlareCommands,
   parseFlare,
   parseFlareCommand,
+  planFlareDocument,
   printFlare,
   replaceFlareCommandsInText,
   FlareParseError,
@@ -15,6 +16,8 @@ interface Corpus {
   valid: { name: string; source: string; spec: FlareSpec; calls: number }[];
   invalid: { name: string; source: string; code: string }[];
   documents: { name: string; text: string; commands: string[] }[];
+  /** For each command of the text, the code of the error that keeps it from running, or null. */
+  plans: { name: string; text: string; errors: (string | null)[] }[];
 }
 
 const corpus: Corpus = JSON.parse(readFileSync(new URL('../../conformance/corpus.json', import.meta.url), 'utf8'));
@@ -60,6 +63,12 @@ describe('conformance: documents', () => {
   });
 });
 
+describe('conformance: document references', () => {
+  it.each(corpus.plans)('$name', ({ text, errors }) => {
+    expect(planFlareDocument(text).map((c) => (c.error as { code?: string })?.code ?? null)).toEqual(errors);
+  });
+});
+
 describe('positions', () => {
   const source = '{ flare model:a,b\n  max:9 system:`s` vote:j `ask` }';
 
@@ -100,15 +109,10 @@ describe('positions', () => {
     }
   });
 
-  it('point at a reserved reference', () => {
-    const command = '{ flare `use {$facts}` }';
-    try {
-      parseFlare(command);
-      expect.unreachable();
-    } catch (error) {
-      const { start, end } = error as FlareParseError;
-      expect(command.slice(start, end)).toBe('{$facts}');
-    }
+  it('locate a reference in the unescaped, trimmed prompt', () => {
+    const { prompt, refs } = parseFlare('{ flare `  \\{$a} then {$b}` }');
+    expect(prompt).toBe('{$a} then {$b}');
+    expect(refs!.map((r) => prompt.slice(r.start, r.end))).toEqual(['{$b}']);
   });
 });
 

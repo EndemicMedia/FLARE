@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import type { NodeProps } from 'reactflow';
 import type { OutputNodeData } from '../../types/nodes';
-import { FiCheck, FiDownload, FiEye, FiCopy, FiCode, FiX } from 'react-icons/fi';
+import { FiCheck, FiDownload, FiEye, FiCopy, FiCode, FiMaximize2, FiX } from 'react-icons/fi';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
 import { FlareHandle } from './FlareHandle';
 import { NotConnected } from './NotConnected';
@@ -9,6 +9,8 @@ import { compileGraphToFlare } from '../../utils/graphToFlare';
 import { imageFileName } from '../../engine/imageGeneration';
 import { Markdown } from '../Markdown';
 import { RunDetails, StatusBadge } from '../RunDetails';
+import { LiveAnswers } from '../LiveAnswers';
+import { ReadingView } from '../ReadingView';
 import '../../styles/nodes.css';
 
 // Prevent drag from blocking button clicks
@@ -18,11 +20,13 @@ export const OutputNode = memo(function OutputNode({ data, id, selected }: NodeP
   const updateNode = useFlareWorkflowStore((state) => state.updateNode);
   const removeNode = useFlareWorkflowStore((state) => state.removeNode);
   const [copied, setCopied] = useState(false);
+  const [reading, setReading] = useState(false);
   // The content is of an earlier command once the graph says something else.
   const stale = useFlareWorkflowStore((state) => {
     if (!data.ranCommand || !data.content) return false;
-    const now = compileGraphToFlare(state.nodes, state.edges).workflows.find((w) => w.outputIds.includes(id));
-    return now?.text !== data.ranCommand;
+    const { workflows } = compileGraphToFlare(state.nodes, state.edges);
+    const now = workflows.find((w) => w.outputIds.includes(id));
+    return !now || [...now.needs.map((i) => workflows[i].text), now.text].join('\n\n') !== data.ranCommand;
   });
   const images = data.imageUrls ?? (data.imageUrl ? [data.imageUrl] : []);
 
@@ -55,10 +59,10 @@ export const OutputNode = memo(function OutputNode({ data, id, selected }: NodeP
     if (!data.content) {
       if (data.error) return null; // error div rendered separately below
       const waiting = data.status === 'loading' || data.status === 'running' || data.status === 'queued';
-      return (
-        <div className="output-placeholder">
-          {waiting ? 'Waiting for the answers…' : 'No output yet. Run the workflow to see results.'}
-        </div>
+      return waiting ? (
+        <LiveAnswers outputId={id} />
+      ) : (
+        <div className="output-placeholder">No output yet. Run the workflow to see results.</div>
       );
     }
 
@@ -115,6 +119,17 @@ export const OutputNode = memo(function OutputNode({ data, id, selected }: NodeP
 
             {data.content && (
               <button
+                type="button"
+                className="copy-button read-button"
+                onClick={() => setReading(true)}
+                onMouseDown={stopPropagation}
+                title="Read on the whole screen"
+              >
+                <FiMaximize2 size={14} /> Read
+              </button>
+            )}
+            {data.content && (
+              <button
                 className="copy-button"
                 onClick={handleCopy}
                 onMouseDown={stopPropagation}
@@ -141,6 +156,9 @@ export const OutputNode = memo(function OutputNode({ data, id, selected }: NodeP
         )}
 
         {data.details && <RunDetails details={data.details} />}
+        {reading && data.content && (
+          <ReadingView content={data.content} plain={data.displayMode !== 'markdown'} onClose={() => setReading(false)} />
+        )}
       </div>
 
       {data.error && (

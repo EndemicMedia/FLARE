@@ -16,6 +16,9 @@ export function describeError(error) {
     const { start, end, line, column } = error;
     return answer(httpStatus.BAD_REQUEST, error.code, error.message, { start, end, line, column });
   }
+  if (error?.name === 'FlareReferenceError') {
+    return answer(httpStatus.BAD_REQUEST, error.code, error.message, { reference: error.reference });
+  }
   if (error?.name === 'FlareBudgetError') {
     const { estimate, maxCalls } = error;
     return answer(httpStatus.BAD_REQUEST, error.code, error.message, { estimate, maxCalls });
