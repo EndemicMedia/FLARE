@@ -231,6 +231,10 @@ export async function chatWithRecovery(
           ? roomiest
           : undefined;
 
+  /** An empty answer had no room to say anything: that outweighs the command's `max:`. */
+  let starved = false;
+  const roomier = (cap: number | undefined) => Math.max(cap ?? 0, cap !== undefined && cap >= roomy ? roomiest : roomy);
+
   const original = request.model;
   const resolved = resolveModelId(original, context.provider.defaultModel);
   const tried = new Set<string>([original, resolved]);
@@ -256,7 +260,7 @@ export async function chatWithRecovery(
   };
   const fallbackAsk = (): Ask[] => {
     const model = nextFallback();
-    return model === undefined ? [] : [{ model, maxTokens: request.maxTokens ?? roomy }];
+    return model === undefined ? [] : [{ model, maxTokens: starved ? roomier(request.maxTokens) : (request.maxTokens ?? roomy) }];
   };
 
   /** Every ask after the first needs time, a call left within the run and a relay that is there. */
@@ -425,9 +429,10 @@ export async function chatWithRecovery(
       if (cap !== undefined) next.push({ model: cut.model, maxTokens: cap });
     } else if (next.length === 0 && failed && !longest) {
       // A complete answer is what is missing; after a cut-off one, a failure ends the search.
+      starved ||= failed.error.code === 'empty_response';
       if (failed.ask.model === original && !askedAgain) {
         askedAgain = true;
-        next.push({ model: original, maxTokens: larger(failed.ask.maxTokens) ?? failed.ask.maxTokens });
+        next.push({ model: original, maxTokens: starved ? roomier(failed.ask.maxTokens) : (larger(failed.ask.maxTokens) ?? failed.ask.maxTokens) });
         if (HEDGED.has(failed.error.code) && attempts.length + 2 <= maxAttempts) {
           // Only with a free place: waiting for one here could wait for ourselves.
           const release = limiter ? limiter.tryAcquire?.() : () => {};

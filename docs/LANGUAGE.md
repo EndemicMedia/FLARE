@@ -74,9 +74,11 @@ operations, which use fixed temperatures (table below). The relay passes the val
 to the provider; some models ignore it, so 0 does not guarantee the same answer
 twice.
 
-**max.** A ceiling on the answer of every ask, those of recovery included. A
+**max.** A ceiling on the answer, with one exception: an **empty** answer is asked
+again with more room (16000 tokens or more), because returning nothing is worse
+than exceeding the cap. A
 reasoning model spends `max_tokens` on thinking first, so a small value can give an
-empty or a cut-off answer; a cut-off answer is then kept, marked `answer_truncated`,
+empty or a cut-off answer; a cut-off answer is kept, marked `answer_truncated`,
 and not asked for again. Without `max:`, [recovery](#recovery) asks again with more
 room. Allow several hundred. The relay may lower it to a project's limit. The judge
 of `vote` gets no limit, because its reply is not part of the result.
@@ -245,7 +247,7 @@ as failed. A first answer that is complete is used as it is.
 | a refused key or origin, a rate or daily limit, an invalid request, an unknown listed model, the call budget | nothing: the error stands |
 | the caller's abort | the run stops |
 
-Without `max:`, later asks use `max_tokens` 16000 (the same model may get 65536)
+Without `max:`, or after an empty answer, later asks use `max_tokens` 16000 (the same model may get 65536)
 and a 300 s silence limit.
 
 The other models are, in order: `auto:fast`, `claude-haiku-5-5`,

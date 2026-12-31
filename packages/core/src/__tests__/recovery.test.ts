@@ -66,8 +66,9 @@ describe('recovery', () => {
     const { context, calls, timeouts, asked } = relay((_b, n) => (n < 3 ? empty() : ok('there', 'stop', 'other')));
     const run = await executeFlareCommand('{ flare model:a max:5 `Q` }', context, { onEvent: (e) => events.push(e) });
     expect(asked()).toEqual(['a', 'a', 'auto:fast']);
-    // `max:` is a ceiling: no ask gets more room.
-    expect(calls.map((c) => c.max_tokens)).toEqual([5, 5, 5]);
+    // An empty answer had no room to speak, so the cap goes up despite `max:`.
+    expect(calls[0].max_tokens).toBe(5);
+    expect(calls.slice(1).every((c) => (c.max_tokens as number) >= 16000)).toBe(true);
     expect(timeouts[1]).toBeGreaterThan(timeouts[0]);
     expect(run.result).toBe('there');
     expect(run.status).toBe('degraded');
