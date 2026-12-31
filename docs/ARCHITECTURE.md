@@ -29,7 +29,7 @@ All calls go to the public API of `https://llm.endemicmedia.com`: chat completio
 - Node: `RELAY_API_KEY`, required by the backend.
 - Errors are `FlareApiError` with a `code`; branch on that, not on the message.
 - Retried: network failures, rate limits, 502/504 (except upstream 4xx and auth failures). Starting a media job is retried only after a rate limit.
-- The engine streams every chat call. The relay's gateway answers 502 when a request has sent nothing for about 30 s; a stream carries keep-alives. A stream that breaks (dropped connection, `upstream_5xx`, `timeout`, `node_busy`) is asked again, and only a complete answer is used. A stream silent for 120 s is a `timeout`.
+- The engine streams every chat call. The relay's gateway answers 502 when a request has sent nothing for about 30 s; a stream carries keep-alives. A stream that breaks (dropped connection, `upstream_5xx`, `timeout`, `node_busy`) is asked again, and only a complete answer is used. A stream silent for 180 s (300 s when asked again) is a `timeout`. When retries do not give a usable answer, the engine recovers (`packages/core/src/models/recover.ts`; see "Recovery" in LANGUAGE.md).
 
 ## Backend
 

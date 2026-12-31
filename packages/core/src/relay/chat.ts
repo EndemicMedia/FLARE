@@ -42,6 +42,10 @@ export interface ChatResult {
 export interface ChatOptions {
   signal?: AbortSignal;
   onRetry?: (retry: RetryNotice) => void;
+  /** Silence limit in milliseconds; the default is `apiConfig.relay.timeout`. */
+  timeoutMs?: number;
+  /** Times `chatToEnd` asks when the stream breaks; the default is the retry policy's. */
+  streamAttempts?: number;
 }
 
 interface Choice {
@@ -63,14 +67,17 @@ function textOf(content: unknown): string {
   return content.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('');
 }
 
-function emptyAnswer(model: string, finishReason: string | null): FlareApiError {
+function emptyAnswer(model: string, finishReason: string | null, usage?: Usage): FlareApiError {
   const hint = finishReason === 'length' ? ', raise max tokens' : '';
-  return new FlareApiError({
+  const error = new FlareApiError({
     status: 200,
     code: 'empty_response',
     model,
     message: `Empty answer (finish_reason: ${finishReason ?? 'unknown'})${hint}`,
   });
+  // The tokens were spent all the same.
+  if (usage) error.usage = usage;
+  return error;
 }
 
 function requestBody(provider: ProviderConfig, request: ChatRequest) {
@@ -95,7 +102,7 @@ export async function chat(
     path: apiConfig.relay.chatEndpoint,
     body,
     model: body.model,
-    timeout: apiConfig.relay.timeout,
+    timeout: options.timeoutMs ?? apiConfig.relay.timeout,
     signal: options.signal,
     onRetry: options.onRetry,
   });
@@ -117,7 +124,7 @@ function readCompletion(response: HttpResponse, requested: string): ChatResult {
   }
   const content = textOf(choice.message.content).trim();
   const finishReason = choice.finish_reason ?? null;
-  if (!content) throw emptyAnswer(requested, finishReason);
+  if (!content) throw emptyAnswer(requested, finishReason, data?.usage ?? undefined);
 
   return {
     content,
@@ -128,30 +135,38 @@ function readCompletion(response: HttpResponse, requested: string): ChatResult {
 }
 
 /** The next chunk, or a `timeout` when the stream has been silent for too long. */
-async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>) {
+async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>, timeoutMs: number, signal?: AbortSignal) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   const silence = new Promise<never>((_, reject) => {
+    onAbort = () => reject(abortReason(signal!));
+    signal?.addEventListener('abort', onAbort, { once: true });
     timer = setTimeout(
       () => reject(new FlareApiError({ status: 200, code: 'timeout', message: 'The stream stopped sending data' })),
-      apiConfig.relay.timeout
+      timeoutMs
     );
   });
   try {
     return await Promise.race([reader.read(), silence]);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort!);
   }
 }
 
 /** Yield the `data:` payloads of a server-sent event stream. */
-async function* sseData(stream: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<string> {
+async function* sseData(
+  stream: ReadableStream<Uint8Array>,
+  timeoutMs: number,
+  signal?: AbortSignal
+): AsyncGenerator<string> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   try {
     for (;;) {
       if (signal?.aborted) throw abortReason(signal);
-      const { done, value } = await readChunk(reader).catch((error: unknown) => {
+      const { done, value } = await readChunk(reader, timeoutMs, signal).catch((error: unknown) => {
         if (signal?.aborted) throw abortReason(signal);
         if (error instanceof FlareApiError) throw error;
         // The connection broke after the headers had arrived.
@@ -184,7 +199,7 @@ export async function chatStream(
     path: apiConfig.relay.chatEndpoint,
     body: { ...base, stream: true, stream_options: { include_usage: true } },
     model: base.model,
-    timeout: apiConfig.relay.timeout,
+    timeout: options.timeoutMs ?? apiConfig.relay.timeout,
     signal: options.signal,
     onRetry: options.onRetry,
     responseType: 'stream',
@@ -205,7 +220,8 @@ export async function chatStream(
   let usage: Usage | undefined;
   let done = false;
 
-  for await (const payload of sseData(response.data as ReadableStream<Uint8Array>, options.signal)) {
+  const stream = response.data as ReadableStream<Uint8Array>;
+  for await (const payload of sseData(stream, options.timeoutMs ?? apiConfig.relay.timeout, options.signal)) {
     if (payload === '[DONE]') {
       done = true;
       break;
@@ -233,12 +249,12 @@ export async function chatStream(
 
   if (options.signal?.aborted) throw abortReason(options.signal);
   if (!done) throw fail('stream_interrupted', 'The stream ended before the answer was complete');
-  if (!content.trim()) throw emptyAnswer(base.model, finishReason);
+  if (!content.trim()) throw emptyAnswer(base.model, finishReason, usage);
   return { content: content.trim(), model: model || base.model, finishReason, ...(usage ? { usage } : {}) };
 }
 
 /** What can go wrong after a stream has begun and may not go wrong again. */
-const BROKEN_STREAM_CODES = new Set(['stream_interrupted', 'upstream_5xx', 'timeout', 'node_busy']);
+const BROKEN_STREAM_CODES = new Set(['stream_interrupted', 'upstream_5xx', 'timeout', 'node_busy', 'broker_restarting']);
 
 /**
  * One whole answer, streamed so that it may take longer than the gateway waits
@@ -258,12 +274,13 @@ export async function chatToEnd(
     try {
       return await chatStream(httpClient, rest, request, () => {}, {
         signal: options.signal,
+        timeoutMs: options.timeoutMs,
         onRetry: onRetry && ((retry) => onRetry({ ...retry, attempt: retry.attempt + broken })),
       });
     } catch (error: unknown) {
       if (!(error instanceof FlareApiError)) throw error;
       const midStream = error.status === 200 && BROKEN_STREAM_CODES.has(error.code);
-      if (!midStream || broken + 1 >= attempts) {
+      if (!midStream || broken + 1 >= (options.streamAttempts ?? attempts)) {
         error.attempts += broken;
         throw error;
       }

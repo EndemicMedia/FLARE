@@ -16,6 +16,7 @@ export function toModelRun(response: ModelQueryResult, durationMs?: number): Mod
     tokens: tokensOf(response.usage),
     durationMs,
     truncated: response.finishReason === 'length',
+    ...(response.recovery ? { asks: response.recovery.length } : {}),
   };
 }
 
@@ -34,6 +35,7 @@ export function toStepRun(report: OperationReport, durationMs?: number): StepRun
     tokens: tokensOf(usage),
     durationMs,
     truncated: finishReason === 'length',
+    ...(report.recovery ? { asks: report.recovery.length } : {}),
   };
 }
 
@@ -61,12 +63,13 @@ export const formatDuration = (ms: number): string =>
 export const formatCalls = (calls: number): string => `${calls} ${calls === 1 ? 'call' : 'calls'}`;
 
 /** "answered by x · 120 tokens · 1.2 s", leaving out what is not known. */
-export function runMeta(run: Pick<ModelRun, 'model' | 'answeredBy' | 'tokens' | 'durationMs' | 'truncated'>): string {
+export function runMeta(run: Pick<ModelRun, 'model' | 'answeredBy' | 'tokens' | 'durationMs' | 'truncated' | 'asks'>): string {
   return [
     run.answeredBy && run.answeredBy !== run.model ? `answered by ${run.answeredBy}` : null,
     run.tokens === undefined ? null : `${run.tokens} tokens`,
     run.durationMs === undefined ? null : formatDuration(run.durationMs),
     run.truncated ? 'cut off at the token limit' : null,
+    run.asks ? `asked ${run.asks} times to get an answer` : null,
   ]
     .filter(Boolean)
     .join(' · ');

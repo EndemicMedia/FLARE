@@ -4,9 +4,10 @@
 import type { FlareContext } from '../config/context.js';
 import { FlareApiError } from '../relay/errors.js';
 import { abortReason, type RetryNotice } from '../relay/request.js';
-import type { ChatResult, Usage } from '../relay/chat.js';
+import type { Usage } from '../relay/chat.js';
 import type { Limiter } from '../core/limiter.js';
 import { queryModel } from './executeQuery.js';
+import type { Attempt, RecoveredResult, RecoveryNotice } from './recover.js';
 
 export interface ModelQueryResult {
   model: string;
@@ -23,6 +24,8 @@ export interface ModelQueryResult {
   status?: number;
   retryAfterMs?: number;
   success: boolean;
+  /** Every ask, when the first one was not enough. */
+  recovery?: Attempt[];
 }
 
 export interface QueryMultipleOptions {
@@ -35,6 +38,8 @@ export interface QueryMultipleOptions {
   onEnd?(index: number, result: ModelQueryResult): void;
   /** The request for a model failed for now and will be sent again. */
   onRetry?(index: number, retry: RetryNotice): void;
+  /** An answer was not usable and the call is made again. */
+  onRecovery?(index: number, notice: RecoveryNotice): void;
 }
 
 function failure(model: string, reason: unknown): ModelQueryResult {
@@ -42,13 +47,18 @@ function failure(model: string, reason: unknown): ModelQueryResult {
     model,
     error: reason instanceof Error ? reason.message : String(reason),
     ...(reason instanceof FlareApiError
-      ? { errorCode: reason.code, status: reason.status, retryAfterMs: reason.retryAfterMs }
+      ? {
+          errorCode: reason.code,
+          status: reason.status,
+          retryAfterMs: reason.retryAfterMs,
+          ...(reason.recovery ? { recovery: reason.recovery } : {}),
+        }
       : {}),
     success: false,
   };
 }
 
-function success(model: string, { content, model: answeredBy, usage, finishReason }: ChatResult): ModelQueryResult {
+function success(model: string, { content, model: answeredBy, usage, finishReason, recovery }: RecoveredResult): ModelQueryResult {
   return {
     model,
     response: content,
@@ -56,6 +66,7 @@ function success(model: string, { content, model: answeredBy, usage, finishReaso
     ...(usage ? { usage } : {}),
     ...(finishReason ? { finishReason } : {}),
     success: true,
+    ...(recovery ? { recovery } : {}),
   };
 }
 
@@ -67,7 +78,7 @@ export async function queryMultipleModels(
   context: FlareContext,
   options: QueryMultipleOptions = {}
 ): Promise<ModelQueryResult[]> {
-  const { system, maxTokens, limiter = context.limiter, onStart, onEnd, onRetry } = options;
+  const { system, maxTokens, limiter = context.limiter, onStart, onEnd, onRetry, onRecovery } = options;
 
   const ask = async (modelName: string, index: number) => {
     onStart?.(index);
@@ -80,6 +91,7 @@ export async function queryMultipleModels(
         system,
         maxTokens,
         ...(onRetry ? { onRetry: (retry: RetryNotice) => onRetry(index, retry) } : {}),
+        ...(onRecovery ? { onRecovery: (notice: RecoveryNotice) => onRecovery(index, notice) } : {}),
       };
       result = success(modelName, await queryModel(request, context));
     } catch (error) {

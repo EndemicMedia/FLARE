@@ -9,13 +9,46 @@ export const apiConfig = {
     defaultModel: 'auto',
     /** Seconds instead of the minutes `auto` can take on a shared GPU. */
     imageModel: 'workers-ai/@cf/black-forest-labs/flux-1-schnell',
-    timeout: 120000,
+    /** How long the relay may stay silent, before the headers or within a stream. */
+    timeout: 180000,
   },
   retry: {
     attempts: 3,
     baseDelayMs: 1000,
     maxDelayMs: 30000,
   },
+} as const;
+
+/**
+ * What happens when a call ends without a usable answer (empty, cut off, timed
+ * out, broken stream, upstream failure): the same model is asked again with more
+ * room, then other models. See docs/LANGUAGE.md, "Recovery".
+ */
+export const recoveryDefaults = {
+  /** Asks of one call, the first included. 1 switches recovery off. */
+  maxAttempts: 6,
+  /**
+   * Tried in this order after the listed model, which is skipped here. Chosen by
+   * asking the relay which answer the judge and long-answer tasks quickly.
+   */
+  fallbackModels: [
+    'auto:fast',
+    'claude-haiku-5-5',
+    'kimi-k3.2-flash',
+    'mimo-v2.6-flash',
+    'workers-ai/@cf/openai/gpt-oss-120b',
+  ] as readonly string[],
+  /**
+   * `max_tokens` of the second and third try. Every model tested accepts the
+   * first; most accept the second, and a refusal moves on to another model.
+   */
+  maxTokens: [16_000, 65_536] as readonly number[],
+  /** Silence limit of every ask after the first. */
+  timeoutMs: 300_000,
+  /** No ask after a call's first one starts or goes on this long after the run began. */
+  maxDurationMs: 10 * 60_000,
+  /** Judges `vote` may ask when a reply names no answer, the first included. */
+  maxJudges: 3,
 } as const;
 
 export const modelDefaults = {

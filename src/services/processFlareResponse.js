@@ -14,6 +14,7 @@ import {
   executeFlareCommand,
   createContext,
   createLimiter,
+  createAllowance,
   runDefaults,
 } from '../../packages/core/dist/index.js';
 import { planDocument } from './planDocument.js';
@@ -41,6 +42,10 @@ export async function processFlareResponse(responseText, context = createContext
   console.log(`📋 Found ${plan.length} FLARE command(s) in text`);
   const limiter = context.limiter ?? createLimiter(context.concurrency ?? runDefaults.concurrency);
 
+  // What the estimate leaves of the request's limit is all recovery may use.
+  const callAllowance = context.callAllowance
+    ?? (Number.isFinite(maxTotalCalls) ? createAllowance(maxTotalCalls - estimate) : undefined);
+
   const outcomes = await Promise.all(plan.map(async ({ command, start, end, error }, index) => {
     const failed = (cause) => ({
       command,
@@ -60,7 +65,7 @@ export async function processFlareResponse(responseText, context = createContext
     context.signal?.throwIfAborted();
     try {
       const { result, modelResponses, operations, status, diagnostics, trace, usage } =
-        await executeFlareCommand(command, { ...context, limiter });
+        await executeFlareCommand(command, { ...context, limiter, callAllowance });
       const entry = {
         command, start, end, success: true,
         result, modelResponses, operations, status, diagnostics, trace, usage

@@ -138,7 +138,7 @@ describe('vote', () => {
     expect(run.result).toBe(answers.a);
     expect(run.status).toBe('degraded');
     expect(run.operations[0]).toMatchObject({
-      outcome: 'fallback', errorCode: 'vote_unreadable', choice: { candidate: 0 }, usage: { total_tokens: 5 },
+      outcome: 'fallback', errorCode: 'vote_unreadable', choice: { candidate: 0 }, usage: { total_tokens: 15 },
     });
   });
 
@@ -291,12 +291,12 @@ describe('strict', () => {
     });
   });
 
-  it('refuses an unreadable vote and makes no further call', async () => {
+  it('refuses an unreadable vote only after other judges, and makes no further call', async () => {
     const { context, calls } = relay((b) => (isJudge(b) ? 'unsure' : 'ok'));
     await expect(executeFlareCommand('{ flare model:a,b strict vote exp `Q` }', context)).rejects.toMatchObject({
       code: 'vote_unreadable',
     });
-    expect(calls).toHaveLength(3);
+    expect(calls.map((c) => c.model)).toEqual(['a', 'b', 'a', 'auto:fast', 'claude-haiku-5-5']);
   });
 
   it('still tolerates a failed model', async () => {

@@ -172,7 +172,7 @@ curl -X POST http://localhost:8080/process-flare \
 | `MAX_COMMANDS_PER_DOCUMENT` | Commands in one `/process-text` body | `20` |
 | `CONCURRENCY` | Model calls in flight for one request | `4` |
 | `MAX_RELAY_CONCURRENCY` | Model calls in flight for the whole server | `64` |
-| `REQUEST_TIMEOUT_MS` | Deadline of `/process-flare` and `/process-text` | `300000` |
+| `REQUEST_TIMEOUT_MS` | Deadline of `/process-flare` and `/process-text` | `1200000` |
 | `IMAGE_TIMEOUT_MS` | Deadline of `/generate-image` | `900000` |
 | `SHUTDOWN_GRACE_MS` | How long requests may finish after SIGTERM | `10000` |
 

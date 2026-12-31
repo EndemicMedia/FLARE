@@ -23,4 +23,22 @@ describe('processFlareResponse', () => {
 
     expect(result).to.include('[Error processing FLARE command:').and.include('not allowed');
   });
+
+  it('keeps the recovery of all commands within the request limit', async () => {
+    const { context } = createMockContext(() => ({
+      status: 200,
+      data: { choices: [{ message: { content: '' }, finish_reason: 'length' }] }
+    }));
+    const report = [];
+
+    await processFlareResponse(
+      '{ flare model:a `x` } { flare model:b `y` }',
+      context,
+      report,
+      { maxTotalCalls: 3 }
+    );
+
+    const asks = report.reduce((sum, entry) => sum + (entry.cause.message.match(/(\d+) asks/)?.[1] ?? 1) * 1, 0);
+    expect(asks).to.equal(3);
+  });
 });

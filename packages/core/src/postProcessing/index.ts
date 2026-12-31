@@ -7,11 +7,19 @@
  */
 import type { FlareContext } from '../config/context.js';
 import type { OperationSpec, ParsedFlareCommand, PostProcessingCommand } from '../types/index.js';
-import type { ChatResult, Usage } from '../relay/chat.js';
+import type { Usage } from '../relay/chat.js';
+import {
+  attemptsAllowed,
+  endsRecovery,
+  recoveryDeadline,
+  sumUsage,
+  type Attempt,
+  type RecoveredResult,
+} from '../models/recover.js';
 import { FlareApiError } from '../relay/errors.js';
 import { queryModel, type ModelQueryOptions } from '../models/executeQuery.js';
 import { abortReason } from '../relay/request.js';
-import { postProcessingConfig } from '../config/defaults.js';
+import { postProcessingConfig, recoveryDefaults } from '../config/defaults.js';
 import { FlareStrictError } from '../core/errors.js';
 import type { ModelQueryResult } from '../models/queryMultiple.js';
 import { readChoice } from './vote.js';
@@ -65,13 +73,15 @@ export interface OperationReport {
   /** Why it fell back. */
   error?: string;
   errorCode?: string;
+  /** Every ask, when the first one was not enough (for `vote`, of every judge). */
+  recovery?: Attempt[];
   /** HTTP status of the failure; 0 when there was no response. */
   status?: number;
 }
 
 /** How the engine observes and limits the calls operations make. */
 export interface OperationHooks {
-  call?(operation: PostProcessingCommand, index: number, request: ModelQueryOptions): Promise<ChatResult>;
+  call?(operation: PostProcessingCommand, index: number, request: ModelQueryOptions): Promise<RecoveredResult>;
   done?(index: number, report: OperationReport): void;
 }
 
@@ -101,6 +111,9 @@ function fallBack(run: Run, report: OperationReport): void {
   });
 }
 
+const ask = (operation: PostProcessingCommand, request: ModelQueryOptions, run: Run): Promise<RecoveredResult> =>
+  run.hooks?.call ? run.hooks.call(operation, run.index, request) : queryModel(request, run.context);
+
 /** Make an operation's model call. Resolves to null when it failed. */
 async function callOperation(
   operation: PostProcessingCommand,
@@ -108,12 +121,10 @@ async function callOperation(
   run: Run,
   /** Added to the fallback report. */
   extra: Partial<OperationReport> = {}
-): Promise<ChatResult | null> {
+): Promise<RecoveredResult | null> {
   const model = request.modelName;
   try {
-    return run.hooks?.call
-      ? await run.hooks.call(operation, run.index, request)
-      : await queryModel(request, run.context);
+    return await ask(operation, request, run);
   } catch (error: unknown) {
     throwIfAborted(run.context);
     fallBack(run, {
@@ -122,20 +133,24 @@ async function callOperation(
       model,
       error: error instanceof Error ? error.message : String(error),
       ...(error instanceof FlareApiError ? { errorCode: error.code, status: error.status } : {}),
+      ...(error instanceof FlareApiError && error.recovery ? { recovery: error.recovery } : {}),
       ...extra,
     });
     return null;
   }
 }
 
-function applied(operation: PostProcessingCommand, model: string | undefined, answer: ChatResult): OperationReport {
+function applied(operation: PostProcessingCommand, model: string | undefined, answer: RecoveredResult): OperationReport {
+  // What the step used is the sum of its asks.
+  const usage = answer.recovery ? sumUsage(answer.recovery.map((a) => a.usage)) : answer.usage;
   return {
     operation,
     outcome: 'applied',
     model,
     answeredBy: answer.model,
-    ...(answer.usage ? { usage: answer.usage } : {}),
+    ...(usage ? { usage } : {}),
     ...(answer.finishReason === 'length' ? { finishReason: answer.finishReason } : {}),
+    ...(answer.recovery ? { recovery: answer.recovery } : {}),
   };
 }
 
@@ -189,11 +204,17 @@ async function vote(candidates: Candidate[], run: Run): Promise<Candidate> {
     return { candidate: index, ...(modelIndex === undefined ? {} : { modelIndex, model }) };
   };
   // No `system` or `max`: the judge's reply is a number, not part of the result.
-  const request = { modelName, temp: postProcessingConfig.voting.temperature, prompt };
-  const answer = await callOperation('vote', request, run, { choice: choose(0) });
-  if (!answer) return candidates[0];
+  const request = {
+    modelName,
+    temp: postProcessingConfig.voting.temperature,
+    prompt,
+    // A cut-off reply that names an answer is enough.
+    accept: (reply: string) => readChoice(reply, texts) !== null,
+  };
+  const first = await callOperation('vote', request, run, { choice: choose(0) });
+  if (!first) return candidates[0];
 
-  const picked = readChoice(answer.content, texts);
+  const { picked, answer, stopped } = await judge(first, request, texts, run);
   const index = picked ?? 0;
   // A cut-off reply from the judge does not cut off the chosen answer.
   const report = { ...applied('vote', modelName, { ...answer, finishReason: null }), choice: choose(index) };
@@ -201,14 +222,61 @@ async function vote(candidates: Candidate[], run: Run): Promise<Candidate> {
     fallBack(run, {
       ...report,
       outcome: 'fallback',
-      error: 'The judge did not say which response it chose',
-      errorCode: 'vote_unreadable',
-      status: 200,
+      ...(stopped
+        ? {
+            error: `The judge did not say which response it chose, and asking another failed: ${stopped.message}`,
+            errorCode: stopped.code,
+            status: stopped.status,
+          }
+        : { error: 'The judge did not say which response it chose', errorCode: 'vote_unreadable', status: 200 }),
     });
   } else {
     finish(run, report);
   }
   return candidates[index];
+}
+
+/**
+ * Read the judge's choice; while the reply names none, ask another model. The
+ * answer returned carries every ask of every judge in `recovery`.
+ */
+async function judge(first: RecoveredResult, request: ModelQueryOptions, texts: string[], run: Run) {
+  const fallbacks = run.context.recovery?.fallbackModels ?? recoveryDefaults.fallbackModels;
+  const enabled = attemptsAllowed(run.context) > 1;
+  const deadline = recoveryDeadline(run.context);
+  let stopped: FlareApiError | undefined;
+  const judges = enabled ? fallbacks.filter((m) => m !== request.modelName).slice(0, recoveryDefaults.maxJudges - 1) : [];
+  const asks: Attempt[] = [];
+  const record = (model: string, answer: RecoveredResult, picked: number | null) => {
+    const own = answer.recovery ?? [{ model, answeredBy: answer.model, ok: true, usage: answer.usage }];
+    const unread = picked === null ? { errorCode: 'vote_unreadable' } : {};
+    asks.push(...own.slice(0, -1), { ...own[own.length - 1], ...unread });
+  };
+
+  let answer = first;
+  let picked = readChoice(answer.content, texts);
+  record(request.modelName!, answer, picked);
+  for (const modelName of judges) {
+    if (picked !== null) break;
+    throwIfAborted(run.context);
+    if (Date.now() >= deadline || run.context.recoveryRun?.allowance.take() === false) break;
+    try {
+      const next = await ask('vote', { ...request, modelName, extra: true }, run);
+      answer = next;
+      picked = readChoice(next.content, texts);
+      record(modelName, next, picked);
+    } catch (error: unknown) {
+      throwIfAborted(run.context);
+      if (!(error instanceof FlareApiError)) throw error;
+      asks.push(...(error.recovery ?? [{ model: modelName, ok: false, errorCode: error.code }]));
+      // A refused key or a reached limit holds for every judge.
+      if (endsRecovery(error)) {
+        stopped = error;
+        break;
+      }
+    }
+  }
+  return { picked, stopped, answer: asks.length > 1 ? { ...answer, recovery: asks } : answer };
 }
 
 /**

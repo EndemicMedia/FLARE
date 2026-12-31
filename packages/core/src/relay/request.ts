@@ -64,6 +64,8 @@ function isRetryable(error: FlareApiError, idempotent: boolean): boolean {
   if (!idempotent) return false;
   if (error.code === 'network_error') return true;
   if (error.status === 504) return true;
+  // A relay that is restarting answers 503 for a moment, with or without saying so.
+  if (error.status === 503) return error.code === 'broker_restarting' || error.code === 'http_503';
   return error.status === 502 && !PERMANENT_502.has(error.code);
 }
 

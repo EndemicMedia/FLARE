@@ -11,6 +11,8 @@ export interface ModelRun {
   tokens?: number;
   durationMs?: number;
   truncated?: boolean;
+  /** Set when recovery had to ask more than once. */
+  asks?: number;
   /** `vote` returned this answer. */
   winner?: boolean;
 }
@@ -29,6 +31,8 @@ export interface StepRun {
   tokens?: number;
   durationMs?: number;
   truncated?: boolean;
+  /** Set when recovery had to ask more than once. */
+  asks?: number;
   /** A failure stopped the run, as `strict` asks. */
   strict?: boolean;
 }
@@ -59,4 +63,6 @@ export interface RunWait {
   until: number;
   /** HTTP status of the refusal; 0 when there was no response. */
   status: number;
+  /** The answer was not usable and this model is being asked now. */
+  next?: string;
 }

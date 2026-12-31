@@ -100,7 +100,7 @@ describe('executeModelQuery', () => {
   it('throws on malformed response without retrying', async () => {
     const http = mockHttp([{ status: 200, data: { unexpected: true } }]);
     const postSpy = vi.spyOn(http, 'post');
-    const ctx = mockContext(http);
+    const ctx = { ...mockContext(http), recovery: { maxAttempts: 1 } };
 
     await expect(executeModelQuery({ prompt: 'hi' }, ctx)).rejects.toThrow(/invalid response/i);
     expect(postSpy).toHaveBeenCalledTimes(1);

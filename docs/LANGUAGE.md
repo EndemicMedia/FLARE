@@ -55,9 +55,9 @@ To build a command from data, use `printFlare`, which escapes for you.
 |-----------|-------|---------|--------|
 | `model:` | ids separated by commas, no spaces | `auto` | Each listed model is asked the prompt. A repeated id is asked again. |
 | `temp:`, `temperature:` | decimal from 0 to 2 | 1 | Sampling temperature of the model calls only. |
-| `max:` | whole number above 0 | not sent | `max_tokens` of the model calls and of `sum`, `diff`, `exp`. |
+| `max:` | whole number above 0 | not sent | `max_tokens` of the first ask of the model calls and of `sum`, `diff`, `exp`. |
 | `system:` | backtick string | none | System message of the model calls and of `sum`, `diff`, `exp`. `vote` shows it to the judge as a criterion. |
-| `strict` | none | off | A failed operation is an error instead of a fallback. |
+| `strict` | none | off | A failed operation is an error instead of a fallback, after recovery. |
 
 Each may be written once. Unknown parameters are errors.
 
@@ -66,11 +66,11 @@ operations, which use fixed temperatures (table below). The relay passes the val
 to the provider; some models ignore it, so 0 does not guarantee the same answer
 twice.
 
-**max.** A reasoning model spends `max_tokens` on thinking first: a small value can
-give an empty answer (the model fails with `empty_response`) or a cut-off one (the
-run is `degraded`). Allow several hundred. The relay may lower it to a project's
-limit. The judge of `vote` gets no limit, because its reply is not part of the
-result.
+**max.** A reasoning model spends `max_tokens` on thinking first, so a small value
+can give an empty or a cut-off answer. `max:` limits the first ask only:
+[recovery](#recovery) asks again with more room. Allow several hundred to avoid the
+extra calls. The relay may lower it to a project's limit. The judge of `vote` gets
+no limit, because its reply is not part of the result.
 
 **Model ids** are passed to the relay as written, except ids of the previous
 provider (`openai`, `mistral`, `gemini`, ...), which are sent as `auto` and noted
@@ -107,6 +107,50 @@ and take none. All four model operations are given the question.
 Results are values: **model output is never parsed or executed**, even when it
 contains a command.
 
+## Recovery
+
+Every model call, those of the operations included, is recovered before it counts
+as failed. A first answer that is complete is used as it is.
+
+| The ask ended with | What follows |
+|--------------------|--------------|
+| an empty answer, a timeout, a broken stream, a network or upstream failure that the retries did not cure | the same model again with `max_tokens` 16000 (or 65536) and a 300 s silence limit, then other models |
+| a cut-off answer (`finish_reason: length`) | the same model again with 16000, then 65536; the longest answer is kept if none is complete |
+| a `vote` reply naming no answer | up to two other judges, then the first answer (`vote_unreadable`) |
+| a refused key or origin, a rate or daily limit, an invalid request, an unknown listed model, the call budget | nothing: the error stands |
+| the caller's abort | the run stops |
+
+The other models are, in order: `auto:fast`, `claude-haiku-5-5`,
+`kimi-k3.2-flash`, `mimo-v2.6-flash`, `workers-ai/@cf/openai/gpt-oss-120b`
+(`recoveryDefaults`), with a growing pause (up to 30 s) while the relay is
+restarting or unavailable. A model that refuses `temperature` is asked without it. The model that failed is skipped, and one that the key may not
+use is passed over. An operation that called a judge or model is recovered the
+same way, and a judge's cut-off reply that already names an answer is enough.
+
+Recovery is bounded:
+
+- A call asks at most 6 times (`maxAttempts`; a vote asks up to 3 judges). Values
+  below 1 count as 1.
+- No ask after a call's first one starts or goes on more than 10 minutes after the
+  run began (`maxDurationMs`), so a model that never responds cannot hold a run.
+- Every extra ask counts against `maxCalls`: recovery only uses what the estimate
+  leaves of it. A command whose estimate equals the limit is not recovered. The
+  backend shares its per-request limit between the commands of a document.
+- A rejected request (also 502 `upstream_4xx`) and a refused key or limit from
+  another judge end the search.
+
+`recovery: { maxAttempts: 1 }` in the context or the run options switches it off;
+`fallbackModels` replaces the list.
+
+`max:` is the room of the first ask. A cut-off or empty answer is asked for again
+with more, so the result can be longer than `max:`; the `recovered` diagnostic
+says when that happened.
+
+Recovery is reported, not hidden: `recovery` on the model response or operation
+report lists every ask, `answeredBy` names the model that wrote the answer, the
+diagnostic `recovered` says why, a `recovery` event is sent while it happens, and
+`usage.calls` counts every ask. `strict` fails only when recovery is used up.
+
 ## Limits
 
 - A run is one command. It may make at most **20** model calls (`maxCalls`). The
@@ -115,8 +159,9 @@ contains a command.
   can receive more than one answer. A command over the limit sends nothing.
 - At most **4** calls are in flight (`concurrency`). Pass one `createLimiter(n)` as
   `limiter` to several runs to cap them together.
-- Retries of one call after a rate limit, gateway error or broken stream are not
-  counted.
+- Retries of one request after a rate limit, gateway error or broken stream are not
+  counted. The asks of [recovery](#recovery) are counted: they use what the
+  estimate leaves of `maxCalls`.
 - Model calls are streamed, so an answer may take longer than the relay's gateway
   waits for a silent request (about 30 s).
 
@@ -134,7 +179,7 @@ contains a command.
 
 Diagnostic codes: `model_failed`, `answer_truncated`, `operation_fallback`
 (warnings); `operation_skipped`, `answers_filtered`, `answers_combined`,
-`legacy_model_id` (information).
+`recovered`, `legacy_model_id` (information).
 
 A failed model does not fail the run while another answers, also under `strict`.
 `strict` covers operations only.

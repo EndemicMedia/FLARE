@@ -28,7 +28,7 @@ export const serverConfig = {
   /** Model calls in flight for the whole server. */
   maxRelayConcurrency: 64,
   /** Deadline of /process-flare and /process-text. */
-  requestTimeoutMs: 5 * 60_000,
+  requestTimeoutMs: 20 * 60_000,
   /** Deadline of /generate-image. */
   imageTimeoutMs: 15 * 60_000,
   /** How long in-flight requests may finish after SIGTERM before they are aborted. */

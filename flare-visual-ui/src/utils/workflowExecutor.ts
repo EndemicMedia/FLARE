@@ -199,6 +199,10 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
           const key = callKey(event.kind, event.index);
           waits.set(key, { key, model: event.model, until: Date.now() + event.delayMs, status: event.status });
           tick();
+        } else if (event.type === 'recovery') {
+          const key = callKey(event.kind, event.index);
+          waits.set(key, { key, model: event.model, next: event.next, until: Date.now(), status: 200 });
+          tick();
         } else if (event.type === 'model-start') {
           const { nodeId } = slotOf(event.index);
           const state = models.get(nodeId)!;
@@ -213,7 +217,7 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
           state.pending--;
           answers[event.index] = addModelRun(state, toModelRun(event.response, elapsed(`m${event.index}`)));
           progress.done++;
-          summary.calls++;
+          summary.calls += event.response.recovery?.length ?? 1;
           publishModelNode(nodeId, state);
           tick();
         } else if (event.type === 'operation-start') {
@@ -225,7 +229,7 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
           waits.delete(callKey('operation', index));
           if (report.model) {
             progress.done++;
-            summary.calls++;
+            summary.calls += report.recovery?.length ?? 1;
             tick();
           }
           // A failed vote chose nothing: the first answer is only what is left.

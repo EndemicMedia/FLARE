@@ -211,7 +211,11 @@ describe('engine calls, streamed', () => {
     return response;
   };
   const run = (options: Record<string, unknown> = {}) =>
-    executeModelQuery({ prompt: 'hi' }, createContext({ apiKey: 'rk_test', retry, ...options }));
+    executeModelQuery(
+      { prompt: 'hi' },
+      // One ask: these are the retries of one request; recovery has its own tests.
+      createContext({ apiKey: 'rk_test', retry, recovery: { maxAttempts: 1 }, ...options })
+    );
 
   it('asks for a stream, so a slow answer is not cut off at the gateway', async () => {
     const calls = stubFetch(stream(keepAlive, keepAlive, chunk('slow '), chunk('answer'), done));

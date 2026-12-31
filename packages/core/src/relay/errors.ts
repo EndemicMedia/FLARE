@@ -24,6 +24,10 @@ export class FlareApiError extends Error {
   retryAfterMs?: number;
   resetsAt?: string;
   attempts: number;
+  /** Token usage of an answer that was empty. */
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  /** Every ask of a call that recovery could not save. */
+  recovery?: import('../models/recover.js').Attempt[];
 
   constructor(init: FlareApiErrorInit) {
     super(init.message);

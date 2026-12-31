@@ -9,6 +9,7 @@ import { toFlareSpec } from '../parser/spec.js';
 import { defaults } from '../parser/patterns.js';
 import { queryMultipleModels, type ModelQueryResult } from '../models/queryMultiple.js';
 import { queryModel } from '../models/executeQuery.js';
+import { recoveryDeadline, sumUsage, type Attempt } from '../models/recover.js';
 import { FlareApiError } from '../relay/errors.js';
 import { legacyModelIds, resolveModelId } from '../relay/models.js';
 import { applyPostProcessing, type OperationReport } from '../postProcessing/index.js';
@@ -64,14 +65,22 @@ export async function executeFlareCommand(
   };
 
   const startedAt = Date.now();
+  // Recovery may use what the estimate leaves of the call limit, within one stretch of time.
+  let left = maxCalls - estimate.total;
+  const allowance = { take: () => left >= 1 && (run.callAllowance?.take() ?? true) && (left--, true) };
+  run.recoveryRun = undefined;
+  run.recoveryRun = { until: recoveryDeadline(run), allowance };
+  const started = new Set<number>();
   const trace: TraceEntry[] = [];
   const begin = (kind: TraceEntry['kind'], index: number, model: string) => {
     const entry: TraceEntry = { kind, index, model, ok: false, startMs: Date.now() - startedAt, durationMs: 0 };
     trace.push(entry);
     return entry;
   };
-  const finish = (entry: TraceEntry, outcome: Partial<TraceEntry>) => {
-    Object.assign(entry, outcome, { durationMs: Date.now() - startedAt - entry.startMs });
+  const finish = (entry: TraceEntry, outcome: Partial<TraceEntry>, attempts?: Attempt[]) => {
+    // What a call that recovered or gave up used is the sum of its asks.
+    const spent = attempts && { attempts, usage: sumUsage(attempts.map((a) => a.usage)) };
+    Object.assign(entry, outcome, spent, { durationMs: Date.now() - startedAt - entry.startMs });
   };
 
   emit({ type: 'run-start', estimate });
@@ -87,14 +96,17 @@ export async function executeFlareCommand(
         emit({ type: 'model-start', index, model: spec.model[index] });
       },
       onRetry: (index, retry) => emit({ type: 'retry', kind: 'model', index, model: spec.model[index], ...retry }),
+      onRecovery: (index, notice) =>
+        emit({ type: 'recovery', kind: 'model', index, model: spec.model[index], ...notice }),
       onEnd: (index, response) => {
         const { success: ok, answeredBy, usage, errorCode } = response;
-        finish(modelTrace[index], {
+        const outcome = {
           ok,
           ...(answeredBy ? { answeredBy } : {}),
           ...(usage ? { usage } : {}),
           ...(errorCode ? { errorCode } : {}),
-        });
+        };
+        finish(modelTrace[index], outcome, response.recovery);
         emit({ type: 'model-end', index, model: spec.model[index], response });
       },
     });
@@ -125,16 +137,26 @@ export async function executeFlareCommand(
           return limiter.run(async () => {
             const entry = begin('operation', index, model);
             entry.operation = operation;
-            emit({ type: 'operation-start', index, operation, model });
+            // Once per step, also when several judges are asked.
+            if (!started.has(index)) {
+              started.add(index);
+              emit({ type: 'operation-start', index, operation, model });
+            }
             try {
               const answer = await queryModel(
-                { ...request, onRetry: (retry) => emit({ type: 'retry', kind: 'operation', index, model, ...retry }) },
+                {
+                  ...request,
+                  onRetry: (retry) => emit({ type: 'retry', kind: 'operation', index, model, ...retry }),
+                  onRecovery: (notice) => emit({ type: 'recovery', kind: 'operation', index, model, ...notice }),
+                },
                 run
               );
-              finish(entry, { ok: true, answeredBy: answer.model, ...(answer.usage ? { usage: answer.usage } : {}) });
+              const outcome = { ok: true, answeredBy: answer.model, ...(answer.usage ? { usage: answer.usage } : {}) };
+              finish(entry, outcome, answer.recovery);
               return answer;
             } catch (error) {
-              finish(entry, error instanceof FlareApiError ? { errorCode: error.code } : {});
+              const known = error instanceof FlareApiError;
+              finish(entry, known ? { errorCode: error.code } : {}, known ? error.recovery : undefined);
               throw error;
             }
           }, run.signal);
@@ -162,7 +184,8 @@ export async function executeFlareCommand(
 }
 
 function totalUsage(trace: TraceEntry[]): RunUsage {
-  const total: RunUsage = { calls: trace.length, tokens: 0, promptTokens: 0, completionTokens: 0 };
+  const calls = trace.reduce((sum, entry) => sum + (entry.attempts?.length ?? 1), 0);
+  const total: RunUsage = { calls, tokens: 0, promptTokens: 0, completionTokens: 0 };
   for (const { usage } of trace) {
     const prompt = usage?.prompt_tokens ?? 0;
     const completion = usage?.completion_tokens ?? 0;
@@ -173,6 +196,21 @@ function totalUsage(trace: TraceEntry[]): RunUsage {
   return total;
 }
 
+function recovered(what: string, asked: string, answeredBy: string | undefined, attempts: Attempt[]): string {
+  const why = [...new Set(attempts.flatMap((a) => a.errorCode ?? []))].join(', ');
+  const by = answeredBy ?? asked;
+  return `${what}: recovered after ${attempts.length} asks (${why}); the answer is from ${by}`;
+}
+
+/** Said when the answer was written with more room than the command allowed. */
+function raised(asked: number | undefined, attempts: Attempt[]): string {
+  const used = [...attempts].reverse().find((a) => a.ok)?.maxTokens;
+  if (asked === undefined || used === undefined || used <= asked) return '';
+  return `; max_tokens was raised from ${asked} to ${used}, so it may be longer than max:${asked}`;
+}
+
+const again = (attempts?: Attempt[]) => (attempts ? `, also after ${attempts.length} asks` : '');
+
 function diagnose(spec: FlareSpec, models: ModelQueryResult[], operations: OperationReport[]): FlareDiagnostic[] {
   const found: FlareDiagnostic[] = [];
 
@@ -182,11 +220,17 @@ function diagnose(spec: FlareSpec, models: ModelQueryResult[], operations: Opera
       const message = `Model ${model} no longer exists and was sent as ${resolveModelId(model)}`;
       found.push({ severity: 'info', code: 'legacy_model_id', message, modelIndex });
     }
+    if (response.success && response.recovery && response.finishReason !== 'length') {
+      const message =
+        recovered(`Model ${model}`, model, response.answeredBy, response.recovery) +
+        raised(spec.maxTokens, response.recovery);
+      found.push({ severity: 'info', code: 'recovered', message, modelIndex });
+    }
     if (!response.success) {
       const message = `Model ${model} failed: ${response.error}`;
       found.push({ severity: 'warning', code: 'model_failed', message, modelIndex });
     } else if (response.finishReason === 'length') {
-      const message = `The answer of ${model} was cut off at the token limit`;
+      const message = `The answer of ${model} was cut off at the token limit${again(response.recovery)}`;
       found.push({ severity: 'warning', code: 'answer_truncated', message, modelIndex });
     }
   });
@@ -200,12 +244,15 @@ function diagnose(spec: FlareSpec, models: ModelQueryResult[], operations: Opera
     } else if (outcome === 'skipped') {
       add('info', 'operation_skipped', `${operation} had only one answer and did nothing`);
     }
+    if (report.recovery && outcome === 'applied' && report.finishReason !== 'length') {
+      add('info', 'recovered', recovered(operation, report.model!, report.answeredBy, report.recovery));
+    }
     if (report.model && Object.prototype.hasOwnProperty.call(legacyModelIds, report.model)) {
       const sent = resolveModelId(report.model);
       add('info', 'legacy_model_id', `Model ${report.model} of ${operation} no longer exists and was sent as ${sent}`);
     }
     if (report.finishReason === 'length') {
-      add('warning', 'answer_truncated', `The answer of ${operation} was cut off at the token limit`);
+      add('warning', 'answer_truncated', `The answer of ${operation} was cut off at the token limit${again(report.recovery)}`);
     }
     if (report.dropped?.length) {
       const list = report.dropped.map((d) => `${d.candidate + 1} (${d.reason})`).join(', ');

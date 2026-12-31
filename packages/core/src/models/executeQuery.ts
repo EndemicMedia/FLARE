@@ -4,7 +4,7 @@
  */
 import type { FlareContext } from '../config/context.js';
 import { modelDefaults, errorMessages } from '../config/defaults.js';
-import { chatToEnd, type ChatResult } from '../relay/chat.js';
+import { chatWithRecovery, type RecoveredResult, type RecoveryNotice } from './recover.js';
 import { FlareApiError } from '../relay/errors.js';
 import type { RetryNotice } from '../relay/request.js';
 
@@ -16,6 +16,11 @@ export interface ModelQueryOptions {
   system?: string;
   maxTokens?: number;
   onRetry?: (retry: RetryNotice) => void;
+  onRecovery?: (notice: RecoveryNotice) => void;
+  /** A cut-off answer this accepts is all that is needed. */
+  accept?: (content: string) => boolean;
+  /** An extra call, such as another judge: it retries less and is bound by the recovery time. */
+  extra?: boolean;
 }
 
 export async function executeModelQuery(
@@ -25,11 +30,14 @@ export async function executeModelQuery(
   return (await queryModel(opts, context)).content;
 }
 
-/** Like executeModelQuery, but keeps which model answered and the token usage. */
+/**
+ * Like executeModelQuery, but keeps which model answered, the token usage and
+ * what recovery did.
+ */
 export async function queryModel(
   opts: ModelQueryOptions,
   context: FlareContext
-): Promise<ChatResult> {
+): Promise<RecoveredResult> {
   const { prompt } = opts;
 
   if (!prompt || typeof prompt !== 'string' || prompt.trim() === '') {
@@ -38,9 +46,8 @@ export async function queryModel(
 
   const model = opts.modelName || context.provider.defaultModel;
   try {
-    return await chatToEnd(
-      context.httpClient,
-      context.provider,
+    return await chatWithRecovery(
+      context,
       {
         model,
         messages: [
@@ -50,7 +57,7 @@ export async function queryModel(
         temperature: opts.temp ?? modelDefaults.temperature,
         maxTokens: opts.maxTokens,
       },
-      { signal: context.signal, onRetry: opts.onRetry }
+      { onRetry: opts.onRetry, onRecovery: opts.onRecovery, accept: opts.accept, extra: opts.extra }
     );
   } catch (error: unknown) {
     if (error instanceof FlareApiError) {

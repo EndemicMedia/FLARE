@@ -8,6 +8,7 @@ import type { Usage } from '../relay/chat.js';
 import type { RetryNotice } from '../relay/request.js';
 import type { CallEstimate } from './estimate.js';
 import type { Limiter } from './limiter.js';
+import type { Attempt, CallAllowance, RecoveryNotice, RecoveryPolicy } from '../models/recover.js';
 
 export interface RunOptions {
   /** Aborts all model calls of the run. */
@@ -18,6 +19,10 @@ export interface RunOptions {
   concurrency?: number;
   /** Share one limiter between runs to cap them together. */
   limiter?: Limiter;
+  /** How an unusable answer is recovered from; see `recoveryDefaults`. */
+  recovery?: RecoveryPolicy;
+  /** Extra calls recovery may make, shared between runs; `maxCalls` applies as well. */
+  callAllowance?: CallAllowance;
   /** Progress. Exceptions from it are ignored. */
   onEvent?: (event: FlareEvent) => void;
 }
@@ -25,6 +30,7 @@ export interface RunOptions {
 export type FlareDiagnosticCode =
   | 'model_failed'
   | 'answer_truncated'
+  | 'recovered'
   | 'operation_fallback'
   | 'operation_skipped'
   | 'answers_filtered'
@@ -57,10 +63,12 @@ export interface TraceEntry {
   startMs: number;
   durationMs: number;
   usage?: Usage;
+  /** Every ask of this call, when the first one was not enough; `usage` covers all. */
+  attempts?: Attempt[];
 }
 
 export interface RunUsage {
-  /** Model calls made, failed ones included; HTTP retries are not counted. */
+  /** Model calls made, failed ones and recovery asks included; HTTP retries are not. */
   calls: number;
   /** Totals of what the relay reported; 0 where it reported nothing. */
   tokens: number;
@@ -88,6 +96,8 @@ export type FlareEvent =
   | { type: 'operation-end'; index: number; operation: PostProcessingCommand; report: OperationReport }
   /** A call was refused or failed and waits `delayMs` before it is sent again. */
   | ({ type: 'retry'; kind: TraceEntry['kind']; index: number; model: string } & RetryNotice)
+  /** An answer was not usable and `next` is asked. */
+  | ({ type: 'recovery'; kind: TraceEntry['kind']; index: number; model: string } & RecoveryNotice)
   | { type: 'run-end'; result: FlareExecutionResult }
   /** Not sent for a command refused before the run starts (parse or budget). */
   | { type: 'run-error'; error: unknown };

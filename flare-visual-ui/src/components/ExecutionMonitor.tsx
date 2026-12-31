@@ -56,10 +56,16 @@ function Waiting({ waiting }: { waiting: RunWait[] }) {
 
   return (
     <ul className="monitor-waiting">
-      {waiting.map(({ key, model, until, status }) => (
+      {waiting.map(({ key, model, next, until, status }) => (
         <li key={key}>
-          {status === 429 ? 'Rate limited' : 'No answer'}: retrying {model} in{' '}
-          {Math.max(0, Math.ceil((until - now) / 1000))} s
+          {next ? (
+            `No usable answer from ${model} yet: asking ${next === model ? 'it again' : next}`
+          ) : (
+            <>
+              {status === 429 ? 'Rate limited' : 'No answer'}: retrying {model} in{' '}
+              {Math.max(0, Math.ceil((until - now) / 1000))} s
+            </>
+          )}
         </li>
       ))}
     </ul>

@@ -58,7 +58,7 @@ describe('what a run reports', () => {
     let count = 0;
     const { client, calls } = mockHttp((call) => chatAnswer(isVote(call.body) ? 'best' : `answer ${++count}`));
     await runWorkflow({ httpClient: client });
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(5) // two more judges are asked;
     expect([node('model-1').result, node('model-2').result]).toEqual(['answer 1', 'answer 2']);
   });
 

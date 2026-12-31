@@ -57,12 +57,14 @@ export { FetchHttpClient } from './transport/index.js';
 export * from './relay/index.js';
 
 // Config
-export { apiConfig, modelDefaults, runDefaults, postProcessingConfig, errorMessages } from './config/defaults.js';
+export { apiConfig, modelDefaults, runDefaults, postProcessingConfig, recoveryDefaults, errorMessages } from './config/defaults.js';
 export { createContext } from './config/context.js';
 
 // Models
 export { executeModelQuery } from './models/executeQuery.js';
 export { queryMultipleModels } from './models/queryMultiple.js';
+export { createAllowance } from './models/recover.js';
+export type { Attempt, CallAllowance, RecoveryNotice, RecoveryPolicy } from './models/recover.js';
 
 // Post-Processing
 export {
