@@ -46,7 +46,8 @@ jobs:
 
   build-ui:
     needs: test-backend
-    runs-on: ubuntu-latest
+    # The pinned Playwright cannot install its browser on newer images.
+    runs-on: ubuntu-24.04
     env:
       VITE_BASE_PATH: /FLARE/app/
     steps:
