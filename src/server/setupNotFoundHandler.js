@@ -6,7 +6,11 @@ import { httpStatus } from './globals.js';
 
 export function setupNotFoundHandler(app) {
   app.use((req, res) => {
-    res.status(httpStatus.NOT_FOUND).json({ success: false, error: `Not found: ${req.method} ${req.path}` });
+    res.status(httpStatus.NOT_FOUND).json({
+      success: false,
+      error: `Not found: ${req.method} ${req.path}`,
+      code: 'not_found'
+    });
   });
 }
 // END: setupNotFoundHandler function

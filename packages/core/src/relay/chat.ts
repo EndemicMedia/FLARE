@@ -1,10 +1,13 @@
 /**
  * POST /v1/chat/completions, plain and streamed.
+ *
+ * The relay's gateway ends a request that has sent nothing for about 30 seconds,
+ * so an answer that may take longer has to be streamed.
  */
-import type { HttpClient } from '../transport/types.js';
+import type { HttpClient, HttpResponse } from '../transport/types.js';
 import type { ProviderConfig } from './provider.js';
 import { FlareApiError } from './errors.js';
-import { abortReason, relayRequest } from './request.js';
+import { abortReason, relayRequest, sleep, type RetryNotice } from './request.js';
 import { resolveModelId } from './models.js';
 import { apiConfig } from '../config/defaults.js';
 
@@ -38,6 +41,7 @@ export interface ChatResult {
 
 export interface ChatOptions {
   signal?: AbortSignal;
+  onRetry?: (retry: RetryNotice) => void;
 }
 
 interface Choice {
@@ -93,28 +97,50 @@ export async function chat(
     model: body.model,
     timeout: apiConfig.relay.timeout,
     signal: options.signal,
+    onRetry: options.onRetry,
   });
 
+  return readCompletion(response, body.model);
+}
+
+/** The answer of a completion sent as one JSON body. */
+function readCompletion(response: HttpResponse, requested: string): ChatResult {
   const data = response.data as ChatBody | null;
   const choice = data?.choices?.[0];
   if (!choice?.message) {
     throw new FlareApiError({
       status: response.status,
       code: 'invalid_response',
-      model: body.model,
+      model: requested,
       message: 'Received invalid response from API',
     });
   }
   const content = textOf(choice.message.content).trim();
   const finishReason = choice.finish_reason ?? null;
-  if (!content) throw emptyAnswer(body.model, finishReason);
+  if (!content) throw emptyAnswer(requested, finishReason);
 
   return {
     content,
-    model: response.headers?.['x-broker-model'] || data?.model || body.model,
+    model: response.headers?.['x-broker-model'] || data?.model || requested,
     finishReason,
     ...(data?.usage ? { usage: data.usage } : {}),
   };
+}
+
+/** The next chunk, or a `timeout` when the stream has been silent for too long. */
+async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silence = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new FlareApiError({ status: 200, code: 'timeout', message: 'The stream stopped sending data' })),
+      apiConfig.relay.timeout
+    );
+  });
+  try {
+    return await Promise.race([reader.read(), silence]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Yield the `data:` payloads of a server-sent event stream. */
@@ -125,7 +151,13 @@ async function* sseData(stream: ReadableStream<Uint8Array>, signal?: AbortSignal
   try {
     for (;;) {
       if (signal?.aborted) throw abortReason(signal);
-      const { done, value } = await reader.read();
+      const { done, value } = await readChunk(reader).catch((error: unknown) => {
+        if (signal?.aborted) throw abortReason(signal);
+        if (error instanceof FlareApiError) throw error;
+        // The connection broke after the headers had arrived.
+        const message = error instanceof Error ? error.message : String(error);
+        throw new FlareApiError({ status: 200, code: 'stream_interrupted', message });
+      });
       buffer += done ? decoder.decode() + '\n' : decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() ?? '';
@@ -154,11 +186,18 @@ export async function chatStream(
     model: base.model,
     timeout: apiConfig.relay.timeout,
     signal: options.signal,
+    onRetry: options.onRetry,
     responseType: 'stream',
   });
   const fail = (code: string, message: string, type?: string) =>
     new FlareApiError({ status: response.status, code, message, type, model: base.model });
   if (!response.data) throw fail('invalid_response', 'Received invalid response from API');
+  // Asked to stream, answered in one body: read it as a plain completion.
+  if (typeof (response.data as ReadableStream).getReader !== 'function') {
+    const answer = readCompletion(response, base.model);
+    onDelta(answer.content);
+    return answer;
+  }
 
   let content = '';
   let model = response.headers?.['x-broker-model'] || '';
@@ -196,4 +235,46 @@ export async function chatStream(
   if (!done) throw fail('stream_interrupted', 'The stream ended before the answer was complete');
   if (!content.trim()) throw emptyAnswer(base.model, finishReason);
   return { content: content.trim(), model: model || base.model, finishReason, ...(usage ? { usage } : {}) };
+}
+
+/** What can go wrong after a stream has begun and may not go wrong again. */
+const BROKEN_STREAM_CODES = new Set(['stream_interrupted', 'upstream_5xx', 'timeout', 'node_busy']);
+
+/**
+ * One whole answer, streamed so that it may take longer than the gateway waits
+ * for a silent request. A stream that breaks is asked again.
+ */
+export async function chatToEnd(
+  httpClient: HttpClient,
+  provider: ProviderConfig,
+  request: ChatRequest,
+  options: ChatOptions = {}
+): Promise<ChatResult> {
+  const { attempts, baseDelayMs, maxDelayMs } = provider.retry;
+  for (let broken = 0; ; ) {
+    // Attempts spent on broken streams count against those of the next request.
+    const rest: ProviderConfig = { ...provider, retry: { ...provider.retry, attempts: attempts - broken } };
+    const onRetry = options.onRetry;
+    try {
+      return await chatStream(httpClient, rest, request, () => {}, {
+        signal: options.signal,
+        onRetry: onRetry && ((retry) => onRetry({ ...retry, attempt: retry.attempt + broken })),
+      });
+    } catch (error: unknown) {
+      if (!(error instanceof FlareApiError)) throw error;
+      const midStream = error.status === 200 && BROKEN_STREAM_CODES.has(error.code);
+      if (!midStream || broken + 1 >= attempts) {
+        error.attempts += broken;
+        throw error;
+      }
+      broken++;
+      const delayMs = Math.min(baseDelayMs * 2 ** (broken - 1), maxDelayMs);
+      try {
+        onRetry?.({ delayMs, code: error.code, status: error.status, attempt: broken });
+      } catch {
+        // A listener must not break the request.
+      }
+      await sleep(delayMs, options.signal);
+    }
+  }
 }

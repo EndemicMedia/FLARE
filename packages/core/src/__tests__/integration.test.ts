@@ -149,11 +149,14 @@ describe('executeFlareCommand (integration)', () => {
 
     const voted = await executeFlareCommand(
       '{ flare model:a,b vote:judge `Test` }',
-      byModel({ a: 'Alpha', b: 'Beta', judge: 'Best' })
+      byModel({ a: 'Alpha', b: 'Beta', judge: '2' })
     );
-    expect(voted.result).toBe('Best');
+    expect(voted.result).toBe('Beta');
     expect(voted.operations).toEqual([
-      { operation: 'vote', outcome: 'applied', model: 'judge', answeredBy: 'judge@host', usage: { total_tokens: 7 } },
+      {
+        operation: 'vote', outcome: 'applied', model: 'judge', answeredBy: 'judge@host', usage: { total_tokens: 7 },
+        choice: { candidate: 1, modelIndex: 1, model: 'b' },
+      },
     ]);
   });
 

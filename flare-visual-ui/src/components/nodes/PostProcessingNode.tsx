@@ -1,12 +1,25 @@
-import { memo, useState, useEffect, useMemo } from 'react';
-import { Handle, Position } from 'reactflow';
-import type { NodeProps } from 'reactflow';
+import { memo, useEffect, useMemo } from 'react';
+import { useUpdateNodeInternals, type NodeProps } from 'reactflow';
+import { modelOperations } from '@flare/core';
 import type { PostProcessingNodeData } from '../../types/nodes';
-import { FiFilter, FiPlus, FiMinus, FiX } from 'react-icons/fi';
+import { FiFilter, FiPlus, FiMinus, FiX, FiAlignLeft, FiAward, FiLayers, FiColumns, FiMaximize2 } from 'react-icons/fi';
 import { POST_PROCESSING_OPERATIONS, getOperationById } from '../../constants/postProcessing';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
-import { useHandleContextMenu } from '../../contexts/HandleContextMenuContext';
+import { FlareHandle } from './FlareHandle';
+import { NotConnected } from './NotConnected';
+import { LegacyModelNote } from './LegacyModelNote';
+import { SingleModelSelector } from './SingleModelSelector';
+import { runMeta, stepSummary } from '../../utils/runReport';
 import '../../styles/nodes.css';
+
+const ICONS: Record<string, typeof FiFilter> = {
+  'align-left': FiAlignLeft,
+  award: FiAward,
+  layers: FiLayers,
+  columns: FiColumns,
+  maximize: FiMaximize2,
+  filter: FiFilter,
+};
 
 // Prevent drag from blocking button clicks
 const stopPropagation = (e: React.MouseEvent) => e.stopPropagation();
@@ -15,8 +28,6 @@ export const PostProcessingNode = memo(function PostProcessingNode({ data, id, s
   const updateNode = useFlareWorkflowStore((state) => state.updateNode);
   const removeNode = useFlareWorkflowStore((state) => state.removeNode);
   const edges = useFlareWorkflowStore((state) => state.edges);
-  const { openHandleContextMenu } = useHandleContextMenu();
-  const [selectedOperation, setSelectedOperation] = useState(data.operation);
 
   // Track number of inputs - start with data.inputCount or count connected edges
   const connectedInputCount = useMemo(() => {
@@ -25,16 +36,6 @@ export const PostProcessingNode = memo(function PostProcessingNode({ data, id, s
 
   // Use the higher of declared inputs or connected inputs
   const inputCount = Math.max(data.inputCount || 2, connectedInputCount);
-
-  // Sync with data.operation changes (for programmatic updates)
-  useEffect(() => {
-    setSelectedOperation(data.operation);
-  }, [data.operation]);
-
-  const handleOperationChange = (operation: PostProcessingNodeData['operation']) => {
-    setSelectedOperation(operation);
-    updateNode(id, { operation });
-  };
 
   const addInput = () => {
     const newCount = (data.inputCount || 2) + 1;
@@ -48,7 +49,12 @@ export const PostProcessingNode = memo(function PostProcessingNode({ data, id, s
     }
   };
 
-  const currentOperation = getOperationById(selectedOperation);
+  // React Flow measures handles once: it must be told when their number changes,
+  // or edges to a new input are not drawn and the others end in the old places.
+  const updateNodeInternals = useUpdateNodeInternals();
+  useEffect(() => updateNodeInternals(id), [id, inputCount, updateNodeInternals]);
+
+  const currentOperation = getOperationById(data.operation);
 
   // Generate input handles dynamically
   const inputHandles = useMemo(() => {
@@ -59,23 +65,18 @@ export const PostProcessingNode = memo(function PostProcessingNode({ data, id, s
       // Distribute handles vertically
       const topPercent = handleCount === 1 ? 50 : 20 + (i * 60 / (handleCount - 1));
       handles.push(
-        <Handle
+        <FlareHandle
           key={`${id}-input-${i}`}
-          type="target"
-          position={Position.Left}
+          nodeId={id}
           id={`input-${i}`}
-          className="node-handle"
+          type="target"
+          label={`Connect answer ${i + 1} to this operation`}
           style={{ top: `${topPercent}%` }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            openHandleContextMenu(id, `input-${i}`, 'target', { x: e.clientX, y: e.clientY });
-          }}
         />
       );
     }
     return handles;
-  }, [id, inputCount, openHandleContextMenu]);
+  }, [id, inputCount]);
 
   return (
     <div className={`flare-node post-processing-node ${data.status || 'idle'} ${selected ? 'selected' : ''}`}>
@@ -87,7 +88,7 @@ export const PostProcessingNode = memo(function PostProcessingNode({ data, id, s
 
       <div className="node-header">
         <FiFilter className="node-icon" />
-        <span className="node-title">Post-Processing</span>
+        <span className="node-title">Operation</span>
 
         {/* Input count controls */}
         <div className="input-controls" onMouseDown={stopPropagation}>
@@ -113,22 +114,21 @@ export const PostProcessingNode = memo(function PostProcessingNode({ data, id, s
       </div>
 
       <div className="node-content">
+        <NotConnected id={id} />
         <div className="operation-selector">
           {POST_PROCESSING_OPERATIONS.map(op => {
-            const isSelected = op.id === selectedOperation;
+            const isSelected = op.id === data.operation;
+            const Icon = ICONS[op.icon] ?? FiFilter;
             return (
               <button
                 key={op.id}
                 className={`operation-chip ${isSelected ? 'selected' : ''}`}
-                style={{
-                  borderColor: isSelected ? op.color : '#ccc',
-                  backgroundColor: isSelected ? `${op.color}20` : 'transparent'
-                }}
-                onClick={() => handleOperationChange(op.id as PostProcessingNodeData['operation'])}
+                aria-pressed={isSelected}
+                onClick={() => updateNode(id, { operation: op.id as PostProcessingNodeData['operation'] })}
                 onMouseDown={stopPropagation}
                 title={op.description}
               >
-                <span className="operation-icon">{op.icon}</span>
+                <span className="operation-icon" aria-hidden="true"><Icon /></span>
                 <span className="operation-name">{op.name}</span>
               </button>
             );
@@ -141,15 +141,36 @@ export const PostProcessingNode = memo(function PostProcessingNode({ data, id, s
           </div>
         )}
 
+        {/* comb and filter call no model, so they take none. */}
+        {modelOperations.has(data.operation) && (
+          <div className="operation-model">
+            <span className="param-label">{data.operation === 'vote' ? 'Judge model' : 'Model for this step'}</span>
+            <SingleModelSelector
+              selectedModel={data.model ?? null}
+              onModelChange={(model) => updateNode(id, { model })}
+              unsetLabel="First model that answered"
+              onUnset={() => updateNode(id, { model: undefined })}
+            />
+            <LegacyModelNote model={data.model} />
+          </div>
+        )}
+
         {/* Connected inputs indicator */}
         <div className="connected-inputs-info">
-          📥 {connectedInputCount} input{connectedInputCount !== 1 ? 's' : ''} connected
+          {connectedInputCount} input{connectedInputCount !== 1 ? 's' : ''} connected
         </div>
+
+        {data.report?.map((step, i) => (
+          <div key={i} className={`step-report ${step.outcome}`}>
+            <div>{stepSummary(step)}</div>
+            <div className="run-meta">{runMeta({ ...step, model: step.model ?? '' })}</div>
+          </div>
+        ))}
 
         {data.result && (
           <div className="processing-result">
-            <div className="result-label">Result:</div>
-            <div className="result-content selectable nodrag nowheel">{data.result}</div>
+            <div className="result-label">Result</div>
+            <div className="result-content selectable nodrag nowheel" tabIndex={0}>{data.result}</div>
           </div>
         )}
       </div>
@@ -158,17 +179,7 @@ export const PostProcessingNode = memo(function PostProcessingNode({ data, id, s
         <div className="node-error selectable nodrag nowheel">{data.error}</div>
       )}
 
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="output"
-        className="node-handle"
-        onContextMenu={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          openHandleContextMenu(id, 'output', 'source', { x: e.clientX, y: e.clientY });
-        }}
-      />
+      <FlareHandle nodeId={id} id="output" type="source" label="Connect the result of this operation" />
     </div>
   );
 });

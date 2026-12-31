@@ -21,6 +21,10 @@
     "./relay-client": {
       "import": "./dist/relay-client.js",
       "types": "./dist/relay/index.d.ts"
+    },
+    "./examples": {
+      "import": "./dist/examples/index.js",
+      "types": "./dist/examples/index.d.ts"
     }
   },
   "scripts": {

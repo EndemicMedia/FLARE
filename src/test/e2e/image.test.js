@@ -58,10 +58,10 @@ describe('POST /generate-image (mock relay)', () => {
       expect(app.calls.slice(from).filter((c) => c.method === 'POST')).to.be.empty;
     });
 
-    it('fetches the model list once for several images', async () => {
-      const from = app.calls.length;
+    it('fetches the model list once for all requests and images', async () => {
       await app.http.post('/generate-image', { prompt: 'x', count: 3 });
-      expect(app.calls.slice(from).filter((c) => c.url.endsWith('/v1/media/models'))).to.have.lengthOf(1);
+      await app.http.post('/generate-image', { prompt: 'x' });
+      expect(app.calls.filter((c) => c.url.endsWith('/v1/media/models'))).to.have.lengthOf(1);
     });
 
     it('rejects a bad prompt, size or count without calling the relay', async () => {

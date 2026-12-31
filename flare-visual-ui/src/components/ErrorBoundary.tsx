@@ -20,7 +20,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     return (
       <div role="alert" style={{ padding: 32 }}>
         <p>The workflow could not be displayed: {this.state.error.message}</p>
-        <button type="button" onClick={this.reset}>
+        <button type="button" className="tb-btn outlined" onClick={this.reset}>
           Reset workflow
         </button>
       </div>

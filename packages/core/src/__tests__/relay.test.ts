@@ -9,6 +9,8 @@ import {
   storeApiKey,
   clearStoredApiKey,
 } from '../relay/index.js';
+import { createContext, executeModelQuery } from '../index.js';
+import { apiConfig } from '../config/defaults.js';
 
 const BASE = 'https://llm.endemicmedia.com';
 const retry = { baseDelayMs: 1, maxDelayMs: 5 };
@@ -194,6 +196,78 @@ describe('streaming', () => {
   it('parses an HTTP error on a streamed request', async () => {
     stubFetch(failure(404, 'model_not_found'));
     await expect(client().chatStream(hello, () => {})).rejects.toMatchObject({ code: 'model_not_found' });
+  });
+});
+
+describe('engine calls, streamed', () => {
+  const chunk = (content: string) => `data: ${JSON.stringify({ model: 'm', choices: [{ delta: { content } }] })}\n\n`;
+  const keepAlive = ': keep-alive\n\n';
+  const done = 'data: {"choices":[],"usage":{"total_tokens":3}}\n\ndata: [DONE]\n\n';
+  const events = (...chunks: string[]) => sse(...chunks)();
+  const stream = (...chunks: string[]) => () => {
+    const response = events(...chunks);
+    response.headers.set('content-type', 'text/event-stream');
+    response.headers.set('x-broker-model', 'served');
+    return response;
+  };
+  const run = (options: Record<string, unknown> = {}) =>
+    executeModelQuery({ prompt: 'hi' }, createContext({ apiKey: 'rk_test', retry, ...options }));
+
+  it('asks for a stream, so a slow answer is not cut off at the gateway', async () => {
+    const calls = stubFetch(stream(keepAlive, keepAlive, chunk('slow '), chunk('answer'), done));
+    await expect(run()).resolves.toBe('slow answer');
+    expect(calls[0].body).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+  });
+
+  it('asks again when the stream breaks, and returns only the complete answer', async () => {
+    const calls = stubFetch(
+      stream(chunk('half ')),
+      stream(chunk('a'), 'data: {"error":{"code":"upstream_5xx","message":"gone"}}\n\n'),
+      stream(chunk('whole'), done)
+    );
+    await expect(run()).resolves.toBe('whole');
+    expect(calls).toHaveLength(3);
+  });
+
+  it('gives up after the attempts of the retry policy', async () => {
+    const calls = stubFetch(stream(chunk('half ')));
+    await expect(run()).rejects.toMatchObject({ code: 'stream_interrupted', attempts: 3 });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('retries a connection that drops while the answer arrives', async () => {
+    const dropped = () =>
+      new Response(new ReadableStream({ pull: (c) => c.error(new TypeError('network error')) }), {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    const calls = stubFetch(dropped, stream(chunk('ok'), done));
+    await expect(run()).resolves.toBe('ok');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('does not ask again after an error that would repeat', async () => {
+    const calls = stubFetch(stream('data: {"error":{"code":"upstream_4xx","message":"no"}}\n\n'));
+    await expect(run()).rejects.toMatchObject({ code: 'upstream_4xx' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('gives up on a stream that falls silent', async () => {
+    vi.useFakeTimers();
+    try {
+      const silent = () =>
+        new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'text/event-stream' } });
+      stubFetch(silent);
+      const failed = expect(run({ retry: { ...retry, attempts: 1 } })).rejects.toMatchObject({ code: 'timeout' });
+      await vi.advanceTimersByTimeAsync(apiConfig.relay.timeout + 1000);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still reads an answer sent as one JSON body', async () => {
+    stubFetch(json({ model: 'm', choices: [{ message: { content: 'plain' }, finish_reason: 'stop' }] }, 200, { 'content-type': 'application/json' }));
+    await expect(run()).resolves.toBe('plain');
   });
 });
 

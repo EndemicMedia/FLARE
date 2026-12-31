@@ -1,9 +1,11 @@
 /**
  * Turn an engine error into a message for the user. Branches on the error code.
  */
-import { FlareApiError } from '@flare/core';
+import { FlareApiError, FlareStrictError } from '@flare/core';
 
 export function describeError(error: unknown): string {
+  // Says which step failed, which the code of the underlying failure does not.
+  if (error instanceof FlareStrictError) return error.message;
   if (!(error instanceof FlareApiError)) {
     return error instanceof Error ? error.message : String(error);
   }
@@ -16,6 +18,10 @@ export function describeError(error: unknown): string {
       return 'The relay refused this request: this site is not registered for keyless use. Open Settings and add your relay key.';
     case 'invalid_api_key':
       return 'Your saved relay key was rejected. Open Settings to replace or clear it.';
+    case 'unauthorized':
+      return 'The relay rejected the request as not signed in. Open Settings and check your relay key.';
+    case 'project_paused':
+      return 'This relay project is paused. Check it on the relay, or use another key.';
     case 'model_not_found':
       return `Model not found${error.model ? `: ${error.model}` : ''}. Pick another model.`;
     case 'daily_cap_exceeded':
@@ -27,4 +33,21 @@ export function describeError(error: unknown): string {
     return `Rate limit reached.${wait}`;
   }
   return error.message;
+}
+
+/** The engine's wrapping around the relay's own message. */
+const plain = (message: string) =>
+  message.replace(/^Failed to query model \S+?(?: after \d+ attempts)?: /, '').replace(/ \([A-Za-z0-9_]+\)$/, '');
+
+/** One short line for the failure of one call, from what a result or report keeps of it. */
+export function describeFailure(failure: {
+  error?: string;
+  errorCode?: string;
+  status?: number;
+  retryAfterMs?: number;
+  model?: string;
+}): string {
+  const { error = 'The request failed', errorCode, status, retryAfterMs, model } = failure;
+  if (!errorCode) return plain(error);
+  return describeError(new FlareApiError({ code: errorCode, status, retryAfterMs, model, message: plain(error) }));
 }

@@ -1,10 +1,17 @@
 /**
  * The one place that says where the UI sends requests and with which key.
  */
-import { createContext, createRelayClient, getStoredApiKey, type FlareContext, type HttpClient } from '@flare/core';
+import {
+  createContext,
+  createRelayClient,
+  getStoredApiKey,
+  type FlareContext,
+  type HttpClient,
+  type RunOptions,
+} from '@flare/core';
 
-export interface EngineOptions {
-  signal?: AbortSignal;
+/** `signal`, `maxCalls`, `concurrency`, `limiter` and `onEvent` of a run. */
+export interface EngineOptions extends RunOptions {
   /** Injected in tests. */
   httpClient?: HttpClient;
 }

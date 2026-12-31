@@ -5,17 +5,16 @@
 import type { HttpClient } from '../transport/types.js';
 import { FetchHttpClient } from '../transport/fetchAdapter.js';
 import { createProviderConfig, type ProviderConfig, type ProviderOptions } from '../relay/provider.js';
+import type { RunOptions } from '../core/types.js';
 
-export interface FlareContext {
+/** `signal`, `maxCalls`, `concurrency`, `limiter` and `onEvent` apply to every run. */
+export interface FlareContext extends RunOptions {
   httpClient: HttpClient;
   provider: ProviderConfig;
-  /** Aborts all model calls made with this context. */
-  signal?: AbortSignal;
 }
 
-export interface ContextOptions extends ProviderOptions {
+export interface ContextOptions extends ProviderOptions, RunOptions {
   httpClient?: HttpClient;
-  signal?: AbortSignal;
 }
 
 /**
@@ -23,9 +22,14 @@ export interface ContextOptions extends ProviderOptions {
  * in Node) requests are sent keyless.
  */
 export function createContext(options: ContextOptions = {}): FlareContext {
+  const { signal, maxCalls, concurrency, limiter, onEvent } = options;
   return {
     httpClient: options.httpClient ?? new FetchHttpClient(),
     provider: createProviderConfig(options),
-    signal: options.signal,
+    signal,
+    ...(maxCalls === undefined ? {} : { maxCalls }),
+    ...(concurrency === undefined ? {} : { concurrency }),
+    ...(limiter === undefined ? {} : { limiter }),
+    ...(onEvent === undefined ? {} : { onEvent }),
   };
 }

@@ -3,8 +3,12 @@ import { BaseEdge, EdgeLabelRenderer, getBezierPath, type EdgeProps } from 'reac
 import { FiX } from 'react-icons/fi';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
 
+/** While a node works, its inputs flow towards it. */
+const FLOWING = { stroke: 'var(--flare)', strokeWidth: 2.25, strokeDasharray: '7 5', animation: 'flow 0.6s linear infinite' };
+
 export const CustomEdge = memo(function CustomEdge({
     id,
+    target,
     sourceX,
     sourceY,
     targetX,
@@ -12,10 +16,14 @@ export const CustomEdge = memo(function CustomEdge({
     sourcePosition,
     targetPosition,
     selected,
-    style = {},
+    style,
     markerEnd
 }: EdgeProps) {
     const removeEdge = useFlareWorkflowStore((state) => state.removeEdge);
+    const working = useFlareWorkflowStore((state) => {
+        const status = state.nodes.find((n) => n.id === target)?.data.status;
+        return status === 'loading' || status === 'running';
+    });
 
     const [edgePath, labelX, labelY] = getBezierPath({
         sourceX,
@@ -36,11 +44,7 @@ export const CustomEdge = memo(function CustomEdge({
             <BaseEdge
                 path={edgePath}
                 markerEnd={markerEnd}
-                style={{
-                    ...style,
-                    strokeWidth: selected ? 2.5 : 2,
-                    stroke: selected ? '#5b21b6' : '#94a3b8'
-                }}
+                style={working ? { ...style, ...FLOWING } : style}
             />
             {selected && (
                 <EdgeLabelRenderer>

@@ -59,12 +59,12 @@ export function validateConnection(
     }
 
     // Text Input
-    // Valid targets: Model Query, Image Generation, Flare Command (context input)
+    // Valid targets: Model Query, Image Generation
     if (sourceType === 'textInput') {
-        if (['modelQuery', 'imageGeneration', 'flareCommand'].includes(targetType!)) {
+        if (['modelQuery', 'imageGeneration'].includes(targetType!)) {
             return { isValid: true };
         }
-        return { isValid: false, message: 'Text Input can only connect to Model Query, Image Generation, or Nested Workflow' };
+        return { isValid: false, message: 'A Prompt can only connect to a Model or an Image' };
     }
 
     // Parameter
@@ -73,19 +73,19 @@ export function validateConnection(
         if (['modelQuery', 'imageGeneration'].includes(targetType!)) {
             return { isValid: true };
         }
-        return { isValid: false, message: 'Parameters can only connect to Model Query or Image Generation' };
+        return { isValid: false, message: 'A Temperature node can only connect to a Model or an Image' };
     }
 
     // Model Query
-    // Valid targets: Post Processing, Output, Model Query (chaining), Flare Command
+    // Valid targets: Post Processing, Output
     if (sourceType === 'modelQuery') {
-        if (['postProcessing', 'output', 'flareCommand'].includes(targetType!)) {
+        if (['postProcessing', 'output'].includes(targetType!)) {
             return mergesBranches(sourceType, targetNode, nodes, edges);
         }
         if (targetType === 'modelQuery') {
             return { isValid: false, message: NO_CHAINING };
         }
-        return { isValid: false, message: `Model Query cannot connect to ${nodeTypeName(targetType)}` };
+        return { isValid: false, message: `A Model cannot connect to ${nodeTypeName(targetType)}` };
     }
 
     // Image Generation
@@ -94,28 +94,19 @@ export function validateConnection(
         if (['output'].includes(targetType!)) {
             return { isValid: true };
         }
-        return { isValid: false, message: 'Image Generation can only connect to Output' };
+        return { isValid: false, message: 'An Image can only connect to an Output' };
     }
 
     // Post Processing
-    // Valid targets: Post Processing, Output, Model Query, Flare Command
+    // Valid targets: Post Processing, Output
     if (sourceType === 'postProcessing') {
-        if (['postProcessing', 'output', 'flareCommand'].includes(targetType!)) {
+        if (['postProcessing', 'output'].includes(targetType!)) {
             return mergesBranches(sourceType, targetNode, nodes, edges);
         }
         if (targetType === 'modelQuery') {
             return { isValid: false, message: NO_CHAINING };
         }
-        return { isValid: false, message: `Post-Processing cannot connect to ${nodeTypeName(targetType)}` };
-    }
-
-    // Flare Command (Nested Workflow)
-    // Valid targets: Output, Flare Command (nested nesting), Post Processing
-    if (sourceType === 'flareCommand') {
-        if (['output', 'flareCommand', 'postProcessing'].includes(targetType!)) {
-            return { isValid: true };
-        }
-        return { isValid: false, message: 'Nested Workflow can only connect to Output, Post Processing, or another Nested Workflow' };
+        return { isValid: false, message: `An Operation cannot connect to ${nodeTypeName(targetType)}` };
     }
 
     // Default: Allow if unknown types (future proofing, or fail safe)
@@ -123,7 +114,7 @@ export function validateConnection(
 }
 
 const NO_CHAINING =
-    'Models cannot be chained: a FLARE command sends the same prompt to every model. Connect the Text Input to each model.';
+    'Models cannot be chained: a FLARE command sends the same prompt to every model. Connect the Prompt to each model.';
 
 /** A target takes either model answers or the result of one earlier operation. */
 function mergesBranches(sourceType: string, target: Node, nodes: Node[], edges: Edge[]): ValidationResult {

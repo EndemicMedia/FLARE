@@ -3,7 +3,7 @@ import { compileGraphToFlare } from '../../../utils/graphToFlare';
 import { parseFlareToGraph } from '../../../utils/flareToGraph';
 import { validateConnection } from '../../../utils/connectionValidator';
 import { checkGraph } from '../../../utils/sanitizeWorkflow';
-import { PRESET_TEMPLATES } from '../../../constants/presetTemplates';
+import { GALLERY } from '../../../constants/gallery';
 import type { FlareNode } from '../../../types/nodes';
 import type { FlareEdge } from '../../../types/edges';
 
@@ -48,17 +48,21 @@ describe('graphs a flat command cannot express', () => {
     );
   });
 
-  it('refuses two prompts on one path and a repeated operation', () => {
+  it('refuses two prompts on one path', () => {
     refused(
       [input('i1'), input('i2'), model('a'), model('b'), post('p', 'comb'), out()],
       wires('i1>a', 'i2>b', 'a>p', 'b>p', 'p>out'),
       /one prompt/
     );
-    refused(
+  });
+
+  it('runs a repeated operation as often as it is drawn', () => {
+    const result = compileGraphToFlare(
       [input(), model('a'), post('p', 'exp'), post('q', 'exp'), out()],
-      wires('in>a', 'a>p', 'p>q', 'q>out'),
-      /appears twice/
+      wires('in>a', 'a>p', 'p>q', 'q>out')
     );
+    expect(result.flareCommand).toBe('{ flare model:a exp exp `Q` }');
+    expect(result.workflows[0].postSteps).toEqual([0, 1]);
   });
 
   it('rejects the wires for them', () => {
@@ -109,7 +113,7 @@ describe('one temperature per command', () => {
   it('lets a Temperature node decide and says so', () => {
     const result = compileGraphToFlare([...two(0.7, 0.7), parameter('t', 1.5)], [...both, ...wires('t>a')]);
     expect(result.flareCommand).toContain('temp:1.5');
-    expect(result.warnings.join()).toMatch(/replaces the Model Query setting \(0\.7\)/);
+    expect(result.warnings.join()).toMatch(/replaces the Model node setting \(0\.7\)/);
   });
 
   it('refuses two differing Temperature nodes', () => {
@@ -132,8 +136,9 @@ describe('messages', () => {
   });
 
   it('compiles every built-in template', () => {
-    for (const { workflow } of PRESET_TEMPLATES) {
-      expect(compileGraphToFlare(workflow.nodes, workflow.edges).errors).toEqual([]);
+    for (const entry of GALLERY) {
+      const { nodes, edges } = entry.workflow();
+      expect(compileGraphToFlare(nodes, edges).errors).toEqual([]);
     }
   });
 });

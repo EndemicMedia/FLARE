@@ -84,8 +84,12 @@ describe('FLARE Parser - Syntax Tests', () => {
     });
 
     it('should throw error for no models specified', () => {
-      const command = '{ flare temp:0.5 `No models` }';
+      const command = '{ flare model:, temp:0.5 `No models` }';
       expect(() => parseFlareCommand(command)).to.throw('At least one model must be specified');
+    });
+
+    it('should use auto when no model is written', () => {
+      expect(parseFlareCommand('{ flare temp:0.5 `No model written` }').model).to.deep.equal(['auto']);
     });
 
     it('should handle complex prompts with special characters', () => {

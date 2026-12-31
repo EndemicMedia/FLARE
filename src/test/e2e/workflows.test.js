@@ -7,6 +7,7 @@ const reply = (body) => {
   if (body.model === 'broken') {
     return { status: 404, data: { error: { code: 'model_not_found', message: 'no such model' } } };
   }
+  if (prompt.startsWith('You are judging')) return '2';
   if (prompt.startsWith('Question')) return `${body.model} says ${prompt}`;
   return `processed(${prompt.split('\n')[0]})`;
 };
@@ -47,11 +48,26 @@ describe('Multi-model workflows (in process, mock relay)', () => {
 
   it('runs chained operations in order', async () => {
     const res = await run('{ flare model:a,b vote sum exp `Question` }');
-    expect(res.data.result).to.match(/^processed\(/);
+    expect(res.data.operations.map((o) => [o.operation, o.outcome])).to.deep.equal(
+      [['vote', 'applied'], ['sum', 'skipped'], ['exp', 'applied']]
+    );
+    expect(res.data.result).to.match(/^processed\(Please expand/);
     const steps = prompts().slice(2);
-    expect(steps.length).to.be.greaterThan(1);
-    expect(steps[0]).to.include('a says Question');
-    expect(steps.at(-1)).to.include('processed(');
+    expect(steps).to.have.lengthOf(2);
+    expect(steps[0]).to.include('a says Question').and.include('b says Question');
+    // The expansion gets the answer the judge chose, and only that one.
+    expect(steps[1]).to.include('b says Question').and.not.include('a says Question');
+  });
+
+  it('hands the text of one operation to the next', async () => {
+    const res = await run('{ flare model:a,b diff exp `Question` }');
+    expect(res.status).to.equal(200);
+    expect(prompts().at(-1)).to.include('processed(');
+  });
+
+  it('returns the chosen answer verbatim', async () => {
+    const res = await run('{ flare model:a,b vote `Question` }');
+    expect(res.data.result).to.equal('b says Question');
   });
 
   it('continues when one model fails', async () => {

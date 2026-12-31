@@ -4,6 +4,8 @@ import { runWorkflow } from '../../../utils/runWorkflow';
 import { demoWorkflow } from '../../../constants/demoWorkflow';
 import { clearApiKey } from '../../../engine/apiKey';
 import { mockHttp, chatAnswer, failure } from './mockHttp';
+import { stepSummary } from '../../../utils/runReport';
+import type { ModelRun, RunDetails, StepRun } from '../../../types/run';
 
 const state = () => useFlareWorkflowStore.getState();
 const node = (id: string) => state().getNode(id)!.data as Record<string, unknown>;
@@ -22,7 +24,25 @@ describe('what a run reports', () => {
     expect(node('output-1').content).toBe('first');
     expect(node('output-1').warning).toMatch(/Vote failed \(model auto:fast\)/);
     expect(node('vote-1').status).toBe('error');
-    expect(node('vote-1').error).toMatch(/unprocessed/);
+    // Said once, by the step's own line.
+    expect(node('vote-1').error).toBeUndefined();
+    const [step] = node('vote-1').report as StepRun[];
+    expect(stepSummary(step)).toMatch(/^Failed: Model not found.*\. The first answer is shown\.$/);
+    // Nobody won a vote that did not happen.
+    expect(step.chosen).toBeUndefined();
+    for (const id of ['model-1', 'model-2']) {
+      expect((node(id).report as ModelRun[]).some((r) => r.winner)).toBe(false);
+    }
+    expect((node('output-1').details as RunDetails).models.some((m) => m.winner)).toBe(false);
+  });
+
+  it('gives each failed model one short line, and says Not run after them', async () => {
+    const { client } = mockHttp(() => failure(403, 'project_paused'));
+    const message = await runWorkflow({ httpClient: client });
+    expect(message).toBe('All models failed: This relay project is paused. Check it on the relay, or use another key.');
+    expect(node('model-1').error).toBe('auto:fast: This relay project is paused. Check it on the relay, or use another key.');
+    expect(node('vote-1').error).toBe('Not run: no model answered.');
+    expect(node('output-1').error).toBe('Not run: no model answered.');
   });
 
   it('names a failed model on the output', async () => {

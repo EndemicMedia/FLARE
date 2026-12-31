@@ -41,6 +41,26 @@ describe('FLARE API (in process, mock relay)', () => {
     }
   });
 
+  it('refuses a spec whose system or strict has the wrong type, and sends nothing', async () => {
+    const before = app.calls.length;
+    for (const extra of [{ system: null }, { system: { a: 1 } }, { strict: 'false' }]) {
+      const res = await app.http.post('/process-flare', { spec: { prompt: 'x', ...extra } });
+      expect(res.status).to.equal(400);
+      expect(res.data.code).to.equal('unexpected_value');
+    }
+    expect(app.calls.length).to.equal(before);
+  });
+
+  it('points at a list of models written after an operation', async () => {
+    const command = '{ flare model:a,b vote:x,y `q` }';
+    for (const path of ['/process-flare', '/parse-flare']) {
+      const res = await app.http.post(path, { command });
+      expect(res.status).to.equal(400);
+      expect(res.data.code).to.equal('invalid_model');
+      expect(command.slice(res.data.start, res.data.end)).to.equal('vote:x,y');
+    }
+  });
+
   it('answers bad JSON and oversized bodies as JSON', async () => {
     const headers = { 'Content-Type': 'application/json' };
     const broken = await app.http.post('/process-flare', '{ nope', { headers });

@@ -71,13 +71,14 @@ describe('POST /process-text report (mock relay)', () => {
   });
 
   it('reports every command when only some succeed', async () => {
-    const res = await send('{ flare model:a `x` } { flare model:bad `y` } { flare temp:1 `z` }');
+    const res = await send('{ flare model:a `x` } { flare model:bad `y` } { flare temp:9 `z` }');
     expect(res.status).to.equal(200);
     expect(res.data.success).to.be.true;
     expect(res.data.commands.map((c) => c.success)).to.deep.equal([true, false, false]);
     expect(res.data.commands[0].modelResponses[0]).to.include({ model: 'a', success: true });
     expect(res.data.commands[1]).to.include({ code: 'origin_not_allowed', status: 403 });
-    expect(res.data.commands[2].error).to.include('model');
+    expect(res.data.commands[2]).to.include({ code: 'temperature_out_of_range' });
+    expect(res.data.commands[2].error).to.include('Temperature');
   });
 
   it('answers 502 when every command failed at the relay', async () => {
@@ -95,7 +96,7 @@ describe('POST /process-text report (mock relay)', () => {
   });
 
   it('answers 400 when every command is invalid', async () => {
-    const text = '{ flare temp:1 `z` }';
+    const text = '{ flare temp:9 `z` }';
     const res = await send(text);
     expect(res.status).to.equal(400);
     expect(res.data).to.include({ success: false, processedText: text });
@@ -125,7 +126,7 @@ describe('client disconnect (mock relay)', () => {
 
   for (const [path, body] of [
     ['/process-flare', { command: '{ flare model:a,b vote `hold` }' }],
-    ['/process-text', { text: '{ flare model:a `hold` } { flare model:a `next` }' }]
+    ['/process-text', { text: '{ flare model:a `hold` } { flare model:a `next` }', options: { concurrency: 1 } }]
   ]) {
     it(`${path} aborts and makes no further relay calls`, async () => {
       const from = app.calls.length;

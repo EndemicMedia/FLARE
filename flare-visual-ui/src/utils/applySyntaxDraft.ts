@@ -13,7 +13,10 @@ export function applySyntaxDraft(): string | null {
   const compiled = nodes.length > 0 ? compileGraphToFlare(nodes, edges) : null;
   if (draft !== (compiled?.flareCommand ?? '')) {
     const result = parseFlareToGraph(draft, `syn${Date.now()}`);
-    if (!result.success) return result.error ?? 'Failed to parse FLARE command';
+    if (!result.success) {
+      const at = result.position ? `Line ${result.position.line}, column ${result.position.column}: ` : '';
+      return at + (result.error ?? 'Failed to parse FLARE command');
+    }
     const merged = mergeParsedGraph({ nodes, edges }, result);
     applyGraph(merged.nodes, merged.edges);
   }

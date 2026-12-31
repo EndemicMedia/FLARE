@@ -4,14 +4,18 @@
  */
 import type { FlareContext } from '../config/context.js';
 import { modelDefaults, errorMessages } from '../config/defaults.js';
-import { chat, type ChatResult } from '../relay/chat.js';
+import { chatToEnd, type ChatResult } from '../relay/chat.js';
 import { FlareApiError } from '../relay/errors.js';
+import type { RetryNotice } from '../relay/request.js';
 
 export interface ModelQueryOptions {
   modelName?: string;
   temp?: number;
   prompt: string;
+  /** Sent as a system message before the prompt. */
+  system?: string;
   maxTokens?: number;
+  onRetry?: (retry: RetryNotice) => void;
 }
 
 export async function executeModelQuery(
@@ -34,16 +38,19 @@ export async function queryModel(
 
   const model = opts.modelName || context.provider.defaultModel;
   try {
-    return await chat(
+    return await chatToEnd(
       context.httpClient,
       context.provider,
       {
         model,
-        messages: [{ role: 'user', content: prompt.trim() }],
+        messages: [
+          ...(opts.system ? [{ role: 'system' as const, content: opts.system }] : []),
+          { role: 'user', content: prompt.trim() },
+        ],
         temperature: opts.temp ?? modelDefaults.temperature,
         maxTokens: opts.maxTokens,
       },
-      { signal: context.signal }
+      { signal: context.signal, onRetry: opts.onRetry }
     );
   } catch (error: unknown) {
     if (error instanceof FlareApiError) {

@@ -50,7 +50,7 @@ test('Run with an invalid typed command does not run the old graph', async ({ pa
 
 test('a failed vote is visible', async ({ page, relay }) => {
   relay.handler = (call) =>
-    call.path === chats && call.body.messages[0].content.startsWith('From the following')
+    call.path === chats && call.body.messages[0].content.startsWith('You are judging')
       ? failure(404, 'model_not_found')
       : undefined;
   await open(page);
@@ -68,8 +68,9 @@ test('answers keep their line breaks, scroll, can be selected, and do not drag t
   await expect(result).toHaveCSS('white-space', 'pre-wrap');
   await expect(result).toHaveClass(/nodrag nowheel/);
   expect(await result.evaluate((el) => el.clientHeight <= 200 && el.scrollHeight > el.clientHeight)).toBe(true);
+  // Rendered markdown keeps each line on its own.
   await node(page, 'out').getByRole('button', { name: 'MD' }).click();
-  await expect(page.locator('.output-markdown')).toHaveCSS('white-space', 'pre-wrap');
+  await expect(page.locator('.output-markdown br')).toHaveCount(79);
   await expect(node(page, 'in').locator('textarea')).toHaveClass(/nodrag nowheel/);
 
   // Dragging over the answer selects text, the wheel scrolls it, and the node stays put.
@@ -148,7 +149,7 @@ const overlaps = (page: import('@playwright/test').Page) =>
 
 test('new nodes do not overlap, and Auto Layout keeps everything on screen', async ({ page }) => {
   await open(page, chain());
-  for (const name of ['+ Model Query', '+ Model Query', '+ Output', '+ Text Input']) {
+  for (const name of ['Add model', 'Add model', 'Add output', 'Add prompt']) {
     await page.getByRole('button', { name, exact: true }).click();
   }
   await expect(page.locator('.flare-node')).toHaveCount(7);
@@ -182,23 +183,23 @@ test('the image preset compiles without complaint and names no internal types', 
   await expect(page.getByLabel('FLARE command')).toHaveValue('');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await run(page);
-  await expect(page.getByRole('status')).toContainText('Generate Image');
+  await expect(page.getByRole('status')).toContainText('Image');
   await expect(page.getByRole('status')).not.toContainText('imageGeneration');
 });
 
 test('a new model node does not change the temperature, and values show as written', async ({ page }) => {
   await open(page);
-  await page.getByRole('button', { name: '+ Model Query', exact: true }).click();
+  await page.getByRole('button', { name: 'Add model', exact: true }).click();
   await page.getByRole('button', { name: /Show Syntax/ }).click();
   await expect(page.getByLabel('FLARE command')).toHaveValue(/temp:0\.7 vote/);
   await page.getByLabel('FLARE command').fill('{ flare model:auto temp:0.25 `x` }');
   await page.getByRole('button', { name: 'Apply' }).click();
-  const model = page.locator('.model-query-node').first();
-  await model.getByRole('button', { name: /Advanced Parameters/ }).click();
-  await expect(model).toContainText('Temperature: 0.25');
+  const prompt = page.locator('.text-input-node').first();
+  await prompt.getByRole('button', { name: /Command options/ }).click();
+  await expect(prompt).toContainText('Temperature: 0.25');
 });
 
-test('a model node shows that a Temperature node decides', async ({ page }) => {
+test('the command settings show that a Temperature node decides', async ({ page }) => {
   await open(
     page,
     shareHash(
@@ -213,10 +214,10 @@ test('a model node shows that a Temperature node decides', async ({ page }) => {
       ]
     )
   );
-  const model = node(page, 'a');
-  await model.getByRole('button', { name: /Advanced Parameters/ }).click();
-  await expect(model).toContainText('Set by the Temperature node');
-  await expect(model.locator('.temperature-slider')).toBeDisabled();
+  const prompt = node(page, 'in');
+  await prompt.getByRole('button', { name: /Command options/ }).click();
+  await expect(prompt).toContainText('Set by the Temperature node');
+  await expect(prompt.locator('.temperature-slider')).toBeDisabled();
 });
 
 test('the model list opens upwards near the bottom of the window', async ({ page }) => {
@@ -228,7 +229,7 @@ test('the model list opens upwards near the bottom of the window', async ({ page
   const from = (await node(page, 'a').locator('.node-header').boundingBox())!;
   await page.mouse.move(from.x + 40, from.y + 10);
   await page.mouse.down();
-  await page.mouse.move(from.x + 40, 440, { steps: 8 });
+  await page.mouse.move(from.x + 40, 390, { steps: 8 });
   await page.mouse.up();
   await button.click();
   await expect(page.locator('.model-dropdown-menu')).toHaveClass(/opens-up/);

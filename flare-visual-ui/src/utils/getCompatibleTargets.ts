@@ -1,3 +1,4 @@
+import { nodeTypeName } from '../constants/nodeTypes';
 import { type Node, type Edge } from 'reactflow';
 import { validateConnection } from './connectionValidator';
 
@@ -102,11 +103,6 @@ function getNodeHandles(node: Node): Array<{ id: string; type: 'source' | 'targe
             handles.push({ id: 'output', type: 'source', label: 'Output' });
             break;
 
-        case 'flareCommand':
-            handles.push({ id: 'input', type: 'target', label: 'Input' });
-            handles.push({ id: 'output', type: 'source', label: 'Output' });
-            break;
-
         case 'output':
             handles.push({ id: 'input', type: 'target', label: 'Input' });
             break;
@@ -146,16 +142,5 @@ function getNodeDisplayName(node: Node): string {
         return `${node.data.operation.toUpperCase()}`;
     }
 
-    // Fallback to type-based name
-    const typeNames: Record<string, string> = {
-        textInput: 'Text Input',
-        modelQuery: 'Model Query',
-        postProcessing: 'Post-Processing',
-        imageGeneration: 'Image Generation',
-        flareCommand: 'Nested Workflow',
-        output: 'Output',
-        parameter: 'Parameter'
-    };
-
-    return typeNames[node.type || ''] || 'Node';
+    return nodeTypeName(node.type);
 }

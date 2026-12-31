@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { type Node as FlowNode, type Edge } from 'reactflow';
+import { nodeTypeName } from '../constants/nodeTypes';
 import { getCompatibleTargets, type CompatibleTarget } from '../utils/getCompatibleTargets';
 
 interface HandleContextMenuProps {
@@ -79,16 +80,6 @@ export function HandleContextMenu({
         onClose();
     };
 
-    const typeLabels: Record<string, string> = {
-        textInput: 'Text Input',
-        modelQuery: 'Model Query',
-        postProcessing: 'Post-Processing',
-        imageGeneration: 'Image Generation',
-        flareCommand: 'Nested Workflow',
-        output: 'Output',
-        parameter: 'Parameter'
-    };
-
     // Adjust position to prevent menu from going offscreen
     const adjustedPosition = { ...position };
     const menuWidth = 300; // Approximate menu width
@@ -107,7 +98,8 @@ export function HandleContextMenu({
     return (
         <div
             ref={menuRef}
-            role="menu"
+            role={compatibleTargets.length > 0 ? 'menu' : 'dialog'}
+            aria-label={handleType === 'source' ? 'Connect to' : 'Connect from'}
             className="handle-context-menu"
             style={{
                 position: 'fixed',
@@ -129,7 +121,7 @@ export function HandleContextMenu({
                     {Object.entries(groupedTargets).map(([nodeType, targets]) => (
                         <div key={nodeType} className="context-menu-group">
                             <div className="context-menu-group-label">
-                                {typeLabels[nodeType] || nodeType}
+                                {nodeTypeName(nodeType)}
                             </div>
                             {targets.map((target, idx) => (
                                 <button

@@ -19,9 +19,8 @@ interface KeyboardShortcutsOptions {
 
 export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
     const nodes = useFlareWorkflowStore((state) => state.nodes);
-    const edges = useFlareWorkflowStore((state) => state.edges);
-    const removeNode = useFlareWorkflowStore((state) => state.removeNode);
-    const removeEdge = useFlareWorkflowStore((state) => state.removeEdge);
+    const removeSelected = useFlareWorkflowStore((state) => state.removeSelected);
+    const setNodes = useFlareWorkflowStore((state) => state.setNodes);
     const resetExecution = useFlareWorkflowStore((state) => state.resetExecution);
     const undo = useFlareWorkflowStore((state) => state.undo);
     const redo = useFlareWorkflowStore((state) => state.redo);
@@ -33,6 +32,16 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
         const target = event.target as HTMLElement;
         const isMeta = event.metaKey || event.ctrlKey;
         const lowerKey = event.key.toLowerCase();
+
+        // A modal dialog handles its own keys, wherever the focus is: nothing behind
+        // it may be deleted or cancelled.
+        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+
+        // So does an open popup (model list, connect menu): Escape closes only it,
+        // and a key pressed in it must not delete the selected node.
+        const popup = '.model-dropdown-menu, .handle-context-menu';
+        if (lowerKey === 'escape' && document.querySelector(popup)) return;
+        if (!isMeta && target.closest?.(popup)) return;
 
         if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') {
             // While typing only run and save apply, plus undo and redo in node
@@ -51,17 +60,13 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
             // Better to prevent default to avoid navigation
             event.preventDefault();
 
-            // Check for selected nodes
-            const selectedNodes = nodes.filter(n => n.selected);
-            selectedNodes.forEach(n => removeNode(n.id));
+            if (removeSelected()) logger.debug('Keyboard: Deleted the selection');
+        }
 
-            // Check for selected edges
-            const selectedEdges = edges.filter(e => e.selected);
-            selectedEdges.forEach(e => removeEdge(e.id));
-
-            if (selectedNodes.length > 0 || selectedEdges.length > 0) {
-                logger.debug('Keyboard: Deleted', selectedNodes.length, 'nodes and', selectedEdges.length, 'edges');
-            }
+        // Select all nodes, rather than the text of the whole page: Ctrl/Cmd + A
+        if (isMeta && lowerKey === 'a') {
+            event.preventDefault();
+            setNodes(nodes.map((n) => ({ ...n, selected: true })));
         }
 
         // Execute workflow: Ctrl/Cmd + E
@@ -104,10 +109,11 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
             resetExecution();
             logger.debug('Keyboard: Cancel and reset execution');
         }
-    }, [nodes, edges, removeNode, removeEdge, resetExecution, undo, redo, canUndo, canRedo, options]);
+    }, [nodes, removeSelected, setNodes, resetExecution, undo, redo, canUndo, canRedo, options]);
 
     useEffect(() => {
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
+        // Capture: popups close themselves on the same key, and must still be seen here.
+        window.addEventListener('keydown', handleKeyDown, true);
+        return () => window.removeEventListener('keydown', handleKeyDown, true);
     }, [handleKeyDown]);
 }

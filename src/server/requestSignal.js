@@ -1,13 +1,32 @@
 // START: requestSignal function
 /**
- * An abort signal that fires when the caller goes away before the response is
- * sent, or when `parent` aborts.
+ * An abort signal for one request. It fires when the caller goes away before the
+ * response is sent, when one of `parents` aborts, or after `timeoutMs`.
  */
-export function requestSignal(res, parent) {
+import { setMaxListeners } from 'node:events';
+
+export function requestSignal(res, parents = [], timeoutMs) {
   const controller = new AbortController();
+  // Every queued and running call of the request listens to it.
+  setMaxListeners(0, controller.signal);
+
+  const cleanups = parents.filter(Boolean).map((parent) => {
+    const forward = () => controller.abort(parent.reason);
+    if (parent.aborted) forward();
+    else parent.addEventListener('abort', forward, { once: true });
+    return () => parent.removeEventListener('abort', forward);
+  });
+  if (timeoutMs) {
+    const timer = setTimeout(() => {
+      controller.abort(new DOMException('The request timed out', 'TimeoutError'));
+    }, timeoutMs);
+    cleanups.push(() => clearTimeout(timer));
+  }
+
   res.on('close', () => {
+    cleanups.forEach((cleanup) => cleanup());
     if (!res.writableEnded) controller.abort();
   });
-  return parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
+  return controller.signal;
 }
 // END: requestSignal function

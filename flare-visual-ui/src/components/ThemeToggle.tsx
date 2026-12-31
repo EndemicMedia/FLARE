@@ -23,11 +23,12 @@ export const ThemeToggle = memo(function ThemeToggle() {
         <button
             onClick={toggleTheme}
             onMouseDown={stopPropagation}
-            className="theme-toggle-button"
+            type="button"
+            className="tb-btn icon"
             title={`Switch to ${resolvedTheme === 'light' ? 'dark' : 'light'} mode`}
             aria-label={`Switch to ${resolvedTheme === 'light' ? 'dark' : 'light'} mode`}
         >
-            {resolvedTheme === 'light' ? <FiMoon size={18} /> : <FiSun size={18} />}
+            {resolvedTheme === 'light' ? <FiMoon /> : <FiSun />}
         </button>
     );
 });

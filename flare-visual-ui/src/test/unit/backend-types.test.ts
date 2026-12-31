@@ -23,7 +23,7 @@ describe('FlareParserOutput', () => {
   it.each([
     '{ flare model:auto temp:3 `x` }',
     '{ flare model:auto bogus `x` }',
-    '{ flare temp:1 `x` }',
+    '{ flare temp:9 `x` }',
   ])('has no output for the invalid command %s', (command) => {
     expect(() => parseFlareCommand(command)).toThrow();
   });

@@ -75,8 +75,8 @@ describe('FLARE Parser - Extractor Tests', () => {
     });
 
     it('should continue parsing even if one command fails', () => {
-      // Use a command that will match the regex but fail parsing due to no models
-      const text = 'Good: { flare model:openai `Good command` }. Bad: { flare temp:0.5 `No model specified` }. Good: { flare model:mistral `Another good` }';
+      // Use a command that will be extracted but fails parsing: temperature out of range
+      const text = 'Good: { flare model:openai `Good command` }. Bad: { flare temp:9 `Temperature out of range` }. Good: { flare model:mistral `Another good` }';
       
       // Capture console.error to test error handling
       const errors = [];

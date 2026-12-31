@@ -221,23 +221,33 @@ describe('strict grammar', () => {
     ['{ flare model:a temp:0b1 `x` }', /must be a number/],
     ['{ flare model:a vote:true `x` }', /Invalid model for vote: true/],
     ['{ flare model:a sum:false `x` }', /Invalid model for sum: false/],
-    ['{ flare model:a vote:x vote:y `x` }', /Conflicting models for vote: x and y/],
-    ['{ flare `hi` }', /At least one model/],
+    ['{ flare model:, `hi` }', /At least one model/],
+    ['{ flare model:a comb:x `hi` }', /comb does not call a model/],
   ])('rejects the odd value in %s', (command, message) => {
     expect(() => parseFlareCommand(command)).toThrow(message);
   });
 
-  it('accepts plain decimals and a repeated operation with one model', () => {
+  it('defaults the model to auto', () => {
+    expect(parseFlareCommand('{ flare `hi` }').model).toEqual(['auto']);
+  });
+
+  it('keeps each step of an operation with its own model', () => {
+    const parsed = parseFlareCommand('{ flare model:a vote:x vote:y `x` }');
+    expect(parsed.postProcessing).toEqual(['vote', 'vote']);
+    expect(parsed.operations).toEqual([{ name: 'vote', model: 'x' }, { name: 'vote', model: 'y' }]);
+  });
+
+  it('accepts plain decimals and keeps a repeated operation', () => {
     for (const temp of ['0', '1', '.5', '1.', '1.337']) {
       expect(parseFlareCommand(`{ flare model:a temp:${temp} \`x\` }`).temp).toBe(Number(temp));
     }
     const parsed = parseFlareCommand('{ flare model:a vote:x vote vote:x `x` }');
-    expect(parsed.postProcessing).toEqual(['vote']);
+    expect(parsed.postProcessing).toEqual(['vote', 'vote', 'vote']);
     expect(parsed.vote_model).toBe('x');
   });
 
-  it('does not repeat an operation', () => {
-    expect(parseFlareCommand('{ flare model:a vote vote `x` }').postProcessing).toEqual(['vote']);
+  it('runs operations as written, without deduplication', () => {
+    expect(parseFlareCommand('{ flare model:a vote vote `x` }').postProcessing).toEqual(['vote', 'vote']);
   });
 
   it.each([

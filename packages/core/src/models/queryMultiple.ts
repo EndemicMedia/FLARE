@@ -3,8 +3,9 @@
  */
 import type { FlareContext } from '../config/context.js';
 import { FlareApiError } from '../relay/errors.js';
-import { abortReason } from '../relay/request.js';
-import type { Usage } from '../relay/chat.js';
+import { abortReason, type RetryNotice } from '../relay/request.js';
+import type { ChatResult, Usage } from '../relay/chat.js';
+import type { Limiter } from '../core/limiter.js';
 import { queryModel } from './executeQuery.js';
 
 export interface ModelQueryResult {
@@ -14,6 +15,8 @@ export interface ModelQueryResult {
   answeredBy?: string;
   /** As the relay reported it. */
   usage?: Usage;
+  /** `length` means the answer was cut off. */
+  finishReason?: string;
   error?: string;
   /** Set when the failure was a FlareApiError. */
   errorCode?: string;
@@ -22,31 +25,78 @@ export interface ModelQueryResult {
   success: boolean;
 }
 
-/** Rejects only when the context's signal is aborted. */
+export interface QueryMultipleOptions {
+  system?: string;
+  maxTokens?: number;
+  /** Defaults to the context's; without one all models are asked at once. */
+  limiter?: Limiter;
+  /** Called when the request for a model starts. */
+  onStart?(index: number): void;
+  onEnd?(index: number, result: ModelQueryResult): void;
+  /** The request for a model failed for now and will be sent again. */
+  onRetry?(index: number, retry: RetryNotice): void;
+}
+
+function failure(model: string, reason: unknown): ModelQueryResult {
+  return {
+    model,
+    error: reason instanceof Error ? reason.message : String(reason),
+    ...(reason instanceof FlareApiError
+      ? { errorCode: reason.code, status: reason.status, retryAfterMs: reason.retryAfterMs }
+      : {}),
+    success: false,
+  };
+}
+
+function success(model: string, { content, model: answeredBy, usage, finishReason }: ChatResult): ModelQueryResult {
+  return {
+    model,
+    response: content,
+    answeredBy,
+    ...(usage ? { usage } : {}),
+    ...(finishReason ? { finishReason } : {}),
+    success: true,
+  };
+}
+
+/** Results are in the order of `models`. Rejects only when the context's signal is aborted. */
 export async function queryMultipleModels(
   models: string[],
   prompt: string,
   temperature: number,
-  context: FlareContext
+  context: FlareContext,
+  options: QueryMultipleOptions = {}
 ): Promise<ModelQueryResult[]> {
-  const results = await Promise.allSettled(
-    models.map((model) => queryModel({ modelName: model, temp: temperature, prompt }, context))
+  const { system, maxTokens, limiter = context.limiter, onStart, onEnd, onRetry } = options;
+
+  const ask = async (modelName: string, index: number) => {
+    onStart?.(index);
+    let result: ModelQueryResult;
+    try {
+      const request = {
+        modelName,
+        temp: temperature,
+        prompt,
+        system,
+        maxTokens,
+        ...(onRetry ? { onRetry: (retry: RetryNotice) => onRetry(index, retry) } : {}),
+      };
+      result = success(modelName, await queryModel(request, context));
+    } catch (error) {
+      result = failure(modelName, error);
+    }
+    onEnd?.(index, result);
+    return result;
+  };
+
+  const settled = await Promise.allSettled(
+    models.map((model, index) =>
+      limiter ? limiter.run(() => ask(model, index), context.signal) : ask(model, index)
+    )
   );
   if (context.signal?.aborted) throw abortReason(context.signal);
 
-  return results.map((result, i): ModelQueryResult => {
-    if (result.status === 'fulfilled') {
-      const { content, model: answeredBy, usage } = result.value;
-      return { model: models[i], response: content, answeredBy, ...(usage ? { usage } : {}), success: true };
-    }
-    const reason: unknown = result.reason;
-    return {
-      model: models[i],
-      error: reason instanceof Error ? reason.message : String(reason),
-      ...(reason instanceof FlareApiError
-        ? { errorCode: reason.code, status: reason.status, retryAfterMs: reason.retryAfterMs }
-        : {}),
-      success: false,
-    };
-  });
+  return settled.map((result, i) =>
+    result.status === 'fulfilled' ? result.value : failure(models[i], result.reason)
+  );
 }

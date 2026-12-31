@@ -1,14 +1,38 @@
 // Types
-export type { ParsedFlareCommand, PostProcessingCommand } from './types/index.js';
+export type {
+  ParsedFlareCommand,
+  PostProcessingCommand,
+  OperationSpec,
+  FlareSpec,
+  FlareSpecInput,
+  FlareAst,
+  FlareParamNode,
+  Span,
+} from './types/index.js';
 export type { HttpClient, HttpResponse, RequestOptions } from './transport/types.js';
 export type { FlareContext, ContextOptions } from './config/context.js';
 export type { FlareCommandMatch } from './parser/index.js';
-export type { FlareExecutionResult } from './core/executeFlareCommand.js';
-export type { ModelQueryResult, ModelQueryOptions } from './models/index.js';
-export type { OperationReport } from './postProcessing/index.js';
+export type {
+  FlareExecutionResult,
+  RunOptions,
+  FlareEvent,
+  FlareDiagnostic,
+  FlareDiagnosticCode,
+  TraceEntry,
+  RunUsage,
+  CallEstimate,
+  Limiter,
+} from './core/index.js';
+export type { ModelQueryResult, ModelQueryOptions, QueryMultipleOptions } from './models/index.js';
+export type { OperationReport, OperationHooks, VoteChoice, DroppedAnswer } from './postProcessing/index.js';
+export type { FlareParseErrorCode } from './parser/index.js';
 
 // Parser
 export {
+  parseFlare,
+  printFlare,
+  toFlareSpec,
+  FlareParseError,
   parseFlareCommand,
   validateParsedCommand,
   extractFlareCommands,
@@ -22,6 +46,7 @@ export {
   patterns,
   defaults,
   postProcessingCommands,
+  modelOperations,
   validation,
 } from './parser/index.js';
 
@@ -32,7 +57,7 @@ export { FetchHttpClient } from './transport/index.js';
 export * from './relay/index.js';
 
 // Config
-export { apiConfig, modelDefaults, postProcessingConfig, errorMessages } from './config/defaults.js';
+export { apiConfig, modelDefaults, runDefaults, postProcessingConfig, errorMessages } from './config/defaults.js';
 export { createContext } from './config/context.js';
 
 // Models
@@ -49,7 +74,17 @@ export {
   applyExpansion,
   applyFiltering,
   calculateSimilarity,
+  readChoice,
 } from './postProcessing/index.js';
 
 // Core
-export { executeFlareCommand } from './core/index.js';
+export {
+  executeFlareCommand,
+  estimateCalls,
+  createLimiter,
+  FlareBudgetError,
+  FlareStrictError,
+} from './core/index.js';
+
+// Examples
+export { examples, type FlareExample } from './examples/index.js';

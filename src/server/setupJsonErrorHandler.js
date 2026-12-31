@@ -4,17 +4,23 @@
  * Register after the routes.
  */
 import { httpStatus } from './globals.js';
+import { sendError } from './sendError.js';
+import { requestError } from '../services/requestError.js';
+
+const BODY_ERRORS = {
+  'entity.parse.failed': 'invalid_json',
+  'entity.too.large': 'payload_too_large'
+};
 
 export function setupJsonErrorHandler(app) {
   // Express recognises an error handler by its four arguments.
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
-    const status = error.status || error.statusCode || httpStatus.INTERNAL_ERROR;
-    if (status >= httpStatus.INTERNAL_ERROR) console.error('Unhandled request error:', error);
-    res.status(status).json({
-      success: false,
-      error: status < httpStatus.INTERNAL_ERROR ? error.message : 'Internal server error.'
-    });
+    const status = error.status || error.statusCode;
+    if (status && status < httpStatus.INTERNAL_ERROR) {
+      return sendError(res, requestError(status, BODY_ERRORS[error.type] ?? 'invalid_request', error.message));
+    }
+    sendError(res, error);
   });
 }
 // END: setupJsonErrorHandler function

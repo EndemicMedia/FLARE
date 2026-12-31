@@ -11,6 +11,8 @@ import { applyNodeChanges, applyEdgeChanges, type OnNodesChange, type OnEdgesCha
 import type { FlareNode, NodeData, NodeStatus } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
 import type { ExecutionState, NodeExecutionStatus } from '../types/workflow';
+import type { RunDetails, RunWait } from '../types/run';
+import { modelNodesOf } from '../utils/graphToFlare';
 import { updateURLWithWorkflow, saveToFile, loadFromFile, type WorkflowData } from '../utils/workflowPersistence';
 import { cancelNode, cancelRun } from '../utils/runController';
 import { releaseImageUrls } from '../utils/imageUrls';
@@ -19,7 +21,7 @@ const HISTORY_LIMIT = 50;
 /** Edits of the same field closer together than this are one undo step. */
 const COALESCE_MS = 1000;
 /** Node data written by a run or by display toggles: not part of undo. */
-const NOT_UNDOABLE = new Set(['status', 'error', 'result', 'results', 'content', 'imageUrl', 'warning', 'displayMode']);
+const NOT_UNDOABLE = new Set(['status', 'error', 'result', 'results', 'content', 'imageUrl', 'warning', 'displayMode', 'report', 'details', 'imageUrls', 'ranCommand']);
 let lastEdit = { key: '', at: 0 };
 
 /**
@@ -29,6 +31,15 @@ interface HistoryState {
   nodes: FlareNode[];
   edges: FlareEdge[];
 }
+
+/** Model calls of the current run: `total` is an upper bound. */
+export interface RunProgress {
+  done: number;
+  total: number;
+  waiting?: RunWait[];
+}
+
+export type RunSummary = Pick<RunDetails, 'status' | 'calls' | 'tokens' | 'durationMs'>;
 
 /**
  * Store state interface
@@ -44,6 +55,26 @@ interface FlareWorkflowState {
   /** Text typed into the Syntax pane and not yet applied to the graph. */
   syntaxDraft: string | null;
   setSyntaxDraft: (draft: string | null) => void;
+
+  /** Something the last load left out or changed, until dismissed. */
+  loadNotice: string | null;
+  dismissLoadNotice: () => void;
+  /** Delete the selected nodes and connections as one undo step. Returns whether there were any. */
+  removeSelected: () => boolean;
+  /** Add a node together with the connections that come with it, as one undo step. */
+  addConnected: (nodes: FlareNode[], edges: FlareEdge[]) => void;
+
+  /** Bumped when a whole graph replaces another, so that the view can refit. */
+  graphEpoch: number;
+  runProgress: RunProgress | null;
+  runSummary: RunSummary | null;
+  setRunReport: (report: { progress?: RunProgress | null; summary?: RunSummary | null }) => void;
+
+  /** The command's temperature, set in one place; undefined leaves it out of the command. */
+  setCommandTemperature: (inputId: string, temperature: number | undefined) => void;
+
+  /** A second copy of a node with the same connections: ask a model again, or repeat a step. */
+  duplicateModelNode: (nodeId: string) => void;
 
   // ===== History =====
   history: {
@@ -230,6 +261,111 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
       compiledFlare: null,
       syntaxDraft: null,
       setSyntaxDraft: (syntaxDraft) => set({ syntaxDraft }, false, 'setSyntaxDraft'),
+      graphEpoch: 0,
+      loadNotice: null,
+      dismissLoadNotice: () => set({ loadNotice: null }, false, 'dismissLoadNotice'),
+      removeSelected: () => {
+        const { nodes, edges } = get();
+        const gone = new Set(nodes.filter((n) => n.selected).map((n) => n.id));
+        const kept = edges.filter((e) => !e.selected && !gone.has(e.source) && !gone.has(e.target));
+        if (gone.size === 0 && kept.length === edges.length) return false;
+        gone.forEach(cancelNode);
+        get().recordHistory();
+        set({ nodes: nodes.filter((n) => !gone.has(n.id)), edges: kept }, false, 'removeSelected');
+        return true;
+      },
+      addConnected: (nodes, edges) => {
+        get().recordHistory();
+        set({ nodes, edges }, false, 'addConnected');
+      },
+      runProgress: null,
+      runSummary: null,
+      setRunReport: ({ progress, summary }) =>
+        set(
+          {
+            ...(progress === undefined ? {} : { runProgress: progress }),
+            ...(summary === undefined ? {} : { runSummary: summary }),
+          },
+          false,
+          'setRunReport'
+        ),
+
+      setCommandTemperature: (inputId, temperature) => {
+        const { nodes, edges } = get();
+        // Temperatures of old workflows on Model Query nodes give way to this one.
+        const legacy = new Set(
+          modelNodesOf(nodes, edges, inputId)
+            .filter((n) => (n.data as { temperature?: number }).temperature !== undefined)
+            .map((n) => n.id)
+        );
+        const key = `${inputId}:temperature`;
+        const now = Date.now();
+        if (key !== lastEdit.key || now - lastEdit.at > COALESCE_MS) get().recordHistory();
+        lastEdit = { key, at: now };
+        set(
+          (state) => ({
+            nodes: state.nodes.map((n) => {
+              if (n.id !== inputId && !legacy.has(n.id)) return n;
+              const data = { ...n.data } as Record<string, unknown>;
+              if (n.id === inputId && temperature !== undefined) data.temperature = temperature;
+              else delete data.temperature;
+              return { ...n, data: data as unknown as NodeData };
+            }),
+          }),
+          false,
+          'setCommandTemperature'
+        );
+      },
+
+      duplicateModelNode: (nodeId) => {
+        const { nodes, edges } = get();
+        const original = nodes.find((n) => n.id === nodeId);
+        if (!original || original.type !== 'modelQuery') return;
+        get().recordHistory();
+        const id = generateId('node');
+        const data = { ...original.data } as Record<string, unknown>;
+        for (const key of ['status', 'error', 'result', 'results', 'report']) delete data[key];
+        const bottom = Math.max(
+          ...nodes.filter((n) => Math.abs(n.position.x - original.position.x) < 300).map((n) => n.position.y + (n.height ?? 190))
+        );
+        const copy = {
+          ...original,
+          id,
+          selected: false,
+          position: { x: original.position.x, y: bottom + 40 },
+          data: data as unknown as NodeData,
+        };
+        const inputCounts = new Map<string, number>();
+        const copied = edges
+          .filter((e) => e.source === nodeId || e.target === nodeId)
+          .map((e) => {
+            const edge = { ...e, id: generateId('edge'), selected: false };
+            if (e.target === nodeId) return { ...edge, target: id };
+            const target = nodes.find((n) => n.id === e.target);
+            if (target?.type !== 'postProcessing') return { ...edge, source: id };
+            // Each answer gets an input of its own.
+            const used = new Set(edges.filter((o) => o.target === target.id).map((o) => o.targetHandle));
+            let index = 0;
+            while (used.has(`input-${index}`)) index++;
+            inputCounts.set(target.id, index + 1);
+            return { ...edge, source: id, targetHandle: `input-${index}` };
+          });
+        set(
+          {
+            nodes: [
+              ...nodes.map((n) => {
+                const needed = inputCounts.get(n.id);
+                const current = (n.data as { inputCount?: number }).inputCount ?? 2;
+                return needed && needed > current ? { ...n, data: { ...n.data, inputCount: needed } } : n;
+              }),
+              copy,
+            ],
+            edges: [...edges, ...copied],
+          },
+          false,
+          'duplicateModelNode'
+        );
+      },
       history: {
         past: [],
         future: [],
@@ -403,6 +539,8 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
             executionState: 'idle',
             executionProgress: {},
             compiledFlare: null,
+            runProgress: null,
+            runSummary: null,
             nodes: state.nodes.map((n) => ({
               ...n,
               data: { ...n.data, status: 'idle', error: undefined },
@@ -434,6 +572,8 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
             executionProgress: {},
             compiledFlare: null,
             syntaxDraft: null,
+            runProgress: null,
+            runSummary: null,
             history: { past: [], future: [] },
           },
           false,
@@ -489,6 +629,10 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
             executionState: 'idle',
             executionProgress: {},
             syntaxDraft: null,
+            runProgress: null,
+            runSummary: null,
+            loadNotice: data.notice ?? null,
+            graphEpoch: get().graphEpoch + 1,
           },
           false,
           'loadWorkflow'
@@ -514,7 +658,7 @@ export const useFlareWorkflowStore = create<FlareWorkflowState>()(
 
       applyGraph: (nodes, edges) => {
         get().recordHistory();
-        set({ nodes, edges }, false, 'applyGraph');
+        set({ nodes, edges, graphEpoch: get().graphEpoch + 1 }, false, 'applyGraph');
       },
 
       undo: () => {

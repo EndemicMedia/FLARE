@@ -43,7 +43,8 @@ export class FetchHttpClient implements HttpClient {
 
       const type = response.status >= 400 ? 'json' : (options?.responseType ?? 'json');
       let data: unknown;
-      if (type === 'stream') {
+      // A request to stream that is answered in JSON after all is parsed like any other.
+      if (type === 'stream' && !(headers['content-type'] ?? '').includes('json')) {
         streaming = true; // keep the caller's signal attached while the body is read
         data = response.body;
       } else if (type === 'blob') {

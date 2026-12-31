@@ -11,6 +11,8 @@ export interface WorkflowData {
     version: string;
     nodes: FlareNode[];
     edges: FlareEdge[];
+    /** What loading left out. Never saved. */
+    notice?: string;
     metadata?: {
         name?: string;
         description?: string;
@@ -57,8 +59,8 @@ export function importWorkflow(json: string): WorkflowData {
         }
 
         // A link or file is someone else's input: it must not bring run results (or an image to load).
-        const { nodes, edges } = checkGraph(data.nodes, data.edges);
-        return { ...data, nodes: stripRuntimeState(nodes), edges };
+        const { nodes, edges, notice } = checkGraph(data.nodes, data.edges);
+        return { ...data, nodes: stripRuntimeState(nodes), edges, notice };
     } catch (error) {
         throw new Error(`Failed to import workflow: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }

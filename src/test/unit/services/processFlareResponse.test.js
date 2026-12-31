@@ -5,7 +5,7 @@ import { createMockContext } from '../../helpers/createMockContext.js';
 describe('processFlareResponse', () => {
   it('puts each result on its own command and keeps an unparsable one', async () => {
     const { context } = createMockContext((body) => `[${body.messages.at(-1).content}]`);
-    const bad = '{ flare temp:0.5 `no model` }';
+    const bad = '{ flare temp:9 `bad temperature` }';
     const text = `A: { flare model:auto \`one\` } B: ${bad} C: { flare model:auto \`two\` }`;
 
     const result = await processFlareResponse(text, context);

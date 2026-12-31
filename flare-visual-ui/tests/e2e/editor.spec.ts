@@ -33,7 +33,7 @@ test.describe('editing', () => {
     // Selected before adding: new nodes are placed at random and may cover it.
     await node(page, 'input-1').locator('.node-header').click();
     await expect(node(page, 'input-1')).toHaveClass(/selected/);
-    for (const name of ['+ Text Input', '+ Model Query', '+ Post-Processing', '+ Output', '+ Image Gen']) {
+    for (const name of ['Add prompt', 'Add model', 'Add operation', 'Add output', 'Add image']) {
       await page.getByRole('button', { name, exact: true }).click();
     }
     await expect(page.locator('.flare-node')).toHaveCount(10);
@@ -66,10 +66,11 @@ test.describe('editing', () => {
     await model.locator('.model-option', { hasText: 'glm-5.3' }).click();
     await expect(model.locator('.model-selector-button')).toContainText('glm-5.3');
 
-    await model.getByRole('button', { name: /Advanced Parameters/ }).click();
-    await model.locator('.temperature-slider').fill('1.3');
-    await expect(model).toContainText('Temperature: 1.3');
-    await expect(model).not.toContainText(/Max Tokens|Seed|Top-P/);
+    const prompt = node(page, 'input-1');
+    await prompt.getByRole('button', { name: /Command options/ }).click();
+    await prompt.locator('.temperature-slider').fill('1.3');
+    await expect(prompt).toContainText('Temperature: 1.3');
+    await expect(prompt).not.toContainText(/Seed|Top-P/);
 
     const json = node(page, 'output-1').getByRole('button', { name: 'JSON' });
     await json.click();

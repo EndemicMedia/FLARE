@@ -127,3 +127,25 @@ describe('generateImage', () => {
     expect([clampDimension(1), clampDimension(1080), clampDimension(undefined)]).toEqual([64, 1088, 1024]);
   });
 });
+
+describe('model parameters', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    clearApiKey();
+    URL.createObjectURL = vi.fn(() => 'blob:image');
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('sends those the chosen model lists, and no others', async () => {
+    for (const [model, expected] of [
+      [FLUX, { prompt: 'x', model: FLUX, steps: 6 }],
+      ['auto', { prompt: 'x', model: 'auto', width: 1024, height: 1024 }],
+    ] as const) {
+      const { client, calls } = relay();
+      const url = generateImage({ prompt: 'x', model, params: { steps: 6, format: 'webp' } }, { httpClient: client });
+      await vi.runAllTimersAsync();
+      await url;
+      expect(calls.find((c) => c.url === `${BASE}/v1/image`)?.body).toEqual(expected);
+    }
+  });
+});

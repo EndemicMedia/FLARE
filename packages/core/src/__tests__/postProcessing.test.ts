@@ -106,7 +106,8 @@ describe('applyVoting', () => {
   it('calls model for multiple responses', async () => {
     const ctx = mockContext('Selected: response 2');
     const result = await applyVoting(['resp1', 'resp2'], { model: ['mistral'] }, ctx);
-    expect(result).toBe('Selected: response 2');
+    // The chosen candidate verbatim, not the judge's wording.
+    expect(result).toBe('resp2');
   });
 });
 
@@ -218,12 +219,12 @@ describe('applyPostProcessing', () => {
   });
 
   it('handles ModelQueryResult objects', async () => {
-    const ctx = mockContext('voted');
+    const ctx = mockContext('2');
     const results = [
       { model: 'a', response: 'resp1', success: true },
       { model: 'b', response: 'resp2', success: true },
     ];
     const result = await applyPostProcessing(results, ['vote'], { model: ['auto'] }, ctx);
-    expect(result).toBe('voted');
+    expect(result).toBe('resp2');
   });
 });

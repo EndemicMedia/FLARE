@@ -5,7 +5,8 @@
  * Compatible with ReactFlow and maps to FLARE language semantics.
  */
 
-import type { Node, Edge } from 'reactflow';
+import type { Node } from 'reactflow';
+import type { ModelRun, RunDetails, StepRun } from './run';
 
 /**
  * Available node types in the workflow
@@ -16,13 +17,12 @@ export type NodeType =
   | 'parameter'
   | 'postProcessing'
   | 'output'
-  | 'imageGeneration'
-  | 'flareCommand';
+  | 'imageGeneration';
 
 /**
  * Node execution status
  */
-export type NodeStatus = 'idle' | 'loading' | 'running' | 'success' | 'completed' | 'error';
+export type NodeStatus = 'idle' | 'queued' | 'loading' | 'running' | 'success' | 'completed' | 'error';
 
 /**
  * Base properties shared by all node data types
@@ -33,10 +33,23 @@ export interface BaseNodeData {
 }
 
 /**
- * Text Input Node
- * Represents the prompt/query input for FLARE commands
+ * Settings of the whole command a prompt belongs to.
  */
-export interface TextInputNodeData extends BaseNodeData {
+export interface CommandSettings {
+  /** Absent means not written in the command; the engine then sends 1. */
+  temperature?: number;
+  /** `max:`, sent as `max_tokens`. */
+  maxTokens?: number;
+  system?: string;
+  /** A failed operation is an error instead of a fallback. */
+  strict?: boolean;
+}
+
+/**
+ * Text Input Node
+ * The prompt, and the settings of the commands that use it.
+ */
+export interface TextInputNodeData extends BaseNodeData, CommandSettings {
   text: string;
   placeholder?: string;
 }
@@ -51,6 +64,8 @@ export interface ModelQueryNodeData extends BaseNodeData {
   temperature?: number;
   result?: string;          // Single result from the model
   results?: string[];       // Array for backwards compatibility
+  /** What the last run asked and got, per distinct call. */
+  report?: ModelRun[];
 }
 
 /**
@@ -75,6 +90,8 @@ export interface PostProcessingNodeData extends BaseNodeData {
   inputCount?: number; // Number of input handles (default: 2)
   inputs?: string[]; // Array of input values
   result?: string;
+  /** What the last run did at this step, per command that runs it. */
+  report?: StepRun[];
 }
 
 /**
@@ -87,6 +104,12 @@ export interface OutputNodeData extends BaseNodeData {
   imageUrl?: string;
   /** What failed on the way to this content: models, or operations that fell back. */
   warning?: string;
+  /** Status, models, operations, usage and timing of the run that wrote the content. */
+  details?: RunDetails;
+  /** All images of the run, when more than one was asked for. */
+  imageUrls?: string[];
+  /** The command that wrote the content: when the graph says otherwise, the content is stale. */
+  ranCommand?: string;
 }
 
 /**
@@ -99,20 +122,12 @@ export interface ImageGenerationNodeData extends BaseNodeData {
   height?: number;
   model?: string;
   seed?: number | null;
+  /** Other parameters of the chosen model (steps, format, ...), as the relay names them. */
+  params?: Record<string, string | number | boolean>;
   imageUrl?: string;
-}
-
-/**
- * Flare Command Node
- * Represents a nested FLARE workflow within the main graph
- */
-export interface FlareCommandNodeData extends BaseNodeData {
-  subGraph: {
-    nodes: Node[];
-    edges: Edge[];
-  };
-  compiled?: string;
-  result?: string;
+  /** Images per run, 1 to 4. Default 1. */
+  count?: number;
+  imageUrls?: string[];
 }
 
 /**
@@ -124,8 +139,7 @@ export type NodeData =
   | ParameterNodeData
   | PostProcessingNodeData
   | OutputNodeData
-  | ImageGenerationNodeData
-  | FlareCommandNodeData;
+  | ImageGenerationNodeData;
 
 /**
  * Complete node structure for the workflow

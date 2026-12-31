@@ -3,6 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 /**
  * The built app, served as on GitHub Pages: `vite preview` below /FLARE/app/.
  * The relay is mocked and all other external traffic is blocked (tests/e2e/fixtures.ts).
+ * contract.spec.ts also runs the backend: it needs `npm ci && npm run build:core` in the root.
  */
 const PORT = 4173;
 const BASE_PATH = '/FLARE/app/';

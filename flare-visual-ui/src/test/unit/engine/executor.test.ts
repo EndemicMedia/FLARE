@@ -19,7 +19,8 @@ describe('runWorkflow', () => {
 
   it('runs the displayed graph keyless and fills models and output', async () => {
     const { client, calls } = mockHttp((call) =>
-      chatAnswer(String(JSON.stringify(call.body)).includes('Response 1') ? 'best' : `answer from ${call.body!.model}`)
+      // The judge answers with the number of the response it picks.
+      chatAnswer(String(JSON.stringify(call.body)).includes('Response 1') ? '2' : `answer from ${call.body!.model}`)
     );
 
     await expect(runWorkflow({ httpClient: client })).resolves.toBeNull();
@@ -29,7 +30,8 @@ describe('runWorkflow', () => {
     expect(calls[0].body!.temperature).toBe(0.7);
     expect(calls.every((c) => !('Authorization' in c.headers))).toBe(true);
     expect(node('model-2').result).toBe('answer from auto:large');
-    expect(node('output-1').content).toBe('best');
+    // The chosen answer itself, unchanged.
+    expect(node('output-1').content).toBe('answer from auto:large');
     expect(state().executionState).toBe('completed');
   });
 

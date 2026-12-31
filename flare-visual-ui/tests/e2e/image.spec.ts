@@ -64,7 +64,7 @@ test('Cancel on the node stops the job on the relay', async ({ page, relay }) =>
 
 test('the default model renders at a fixed size, so none is offered or sent', async ({ page, relay }) => {
   await open(page);
-  await page.getByRole('button', { name: '+ Image Gen' }).click();
+  await page.getByRole('button', { name: 'Add image' }).click();
   const added = page.locator('.react-flow__node-imageGeneration');
   await expect(added.locator('select')).toHaveValue('workers-ai/@cf/black-forest-labs/flux-1-schnell');
   await expect(added).toContainText('fixed size');

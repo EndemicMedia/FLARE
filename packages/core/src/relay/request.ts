@@ -19,6 +19,19 @@ export interface RelayRequest {
    * refusal by the rate limit is retried then.
    */
   idempotent?: boolean;
+  /** Called before the wait for another attempt. */
+  onRetry?: (retry: RetryNotice) => void;
+}
+
+/** A refused or failed attempt that will be tried again. */
+export interface RetryNotice {
+  /** How long until the next attempt. */
+  delayMs: number;
+  code: string;
+  /** 0 when there was no response. */
+  status: number;
+  /** The attempt that failed, from 1. */
+  attempt: number;
 }
 
 export function abortReason(signal: AbortSignal): unknown {
@@ -95,6 +108,12 @@ export async function relayRequest(
     // Asked to wait longer than we are willing to: an earlier retry would only be refused.
     if (failure.retryAfterMs !== undefined && failure.retryAfterMs > maxDelayMs) throw failure;
     const backoff = baseDelayMs * 2 ** (attempt - 1);
-    await sleep(Math.min(failure.retryAfterMs ?? backoff, maxDelayMs), signal);
+    const delayMs = Math.min(failure.retryAfterMs ?? backoff, maxDelayMs);
+    try {
+      request.onRetry?.({ delayMs, code: failure.code, status: failure.status, attempt });
+    } catch {
+      // A listener must not break the request.
+    }
+    await sleep(delayMs, signal);
   }
 }

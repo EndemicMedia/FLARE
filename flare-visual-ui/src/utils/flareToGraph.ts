@@ -1,8 +1,8 @@
 /**
  * FLARE-to-graph: builds nodes from command text using the core parser.
  */
-import { findFlareCommands, parseFlareCommand, validateParsedCommand, type ParsedFlareCommand } from '@flare/core';
-import type { FlareNode, PostProcessingNodeData } from '../types/nodes';
+import { findFlareCommands, FlareParseError, parseFlare, type FlareSpec } from '@flare/core';
+import type { FlareNode, TextInputNodeData } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
 import { getLayoutedElements } from './autoLayout';
 
@@ -11,69 +11,93 @@ export interface ParseResult {
   nodes: FlareNode[];
   edges: FlareEdge[];
   error?: string;
+  /** Where the error is in the text, when the parser knows. */
+  position?: { start: number; end: number; line: number; column: number };
+}
+
+/** Offsets of an error in one command, moved to where that command is in the whole text. */
+function positionIn(text: string, error: unknown, offset: number): ParseResult['position'] {
+  if (!(error instanceof FlareParseError) || (error.start === 0 && error.end === 0)) return undefined;
+  const start = offset + error.start;
+  const lines = text.slice(0, start).split('\n');
+  return { start, end: offset + error.end, line: lines.length, column: lines[lines.length - 1].length + 1 };
 }
 
 /** Parse one or more FLARE commands, one sub-graph each. */
 export function parseFlareToGraph(text: string, idPrefix = 'syn'): ParseResult {
+  let offset = 0;
   try {
     const matches = findFlareCommands(text);
-    let rest = text;
-    for (const match of [...matches].reverse()) rest = rest.slice(0, match.start) + rest.slice(match.end);
     // Anything that is not a command is an error; the parser says why.
-    if (matches.length === 0 || rest.trim()) parseFlareCommand(matches.length === 0 ? text.trim() : rest.trim());
+    let end = 0;
+    for (const match of [...matches, { start: text.length, end: text.length }]) {
+      const between = text.slice(end, match.start);
+      if (between.trim()) {
+        offset = end;
+        parseFlare(between);
+        throw new Error('Only FLARE commands can be applied: remove the other text.');
+      }
+      end = match.end;
+    }
+    if (matches.length === 0) parseFlare(text);
 
     const nodes: FlareNode[] = [];
     const edges: FlareEdge[] = [];
     matches.forEach((match, index) => {
-      const parsed = parseFlareCommand(match.text);
-      validateParsedCommand(parsed);
-      // The parser fills in a default; keep "no temperature" as no temperature.
-      const outsidePrompt = match.text.replace(/`(\\.|[^`\\])*`/g, '');
-      const temperature = /\stemp(erature)?:/.test(outsidePrompt) ? parsed.temp : undefined;
-      addCommand(parsed, temperature, `${idPrefix}-${index}`, nodes, edges);
+      offset = match.start;
+      addCommand(parseFlare(match.text), `${idPrefix}-${index}`, nodes, edges);
     });
 
     const laidOut = getLayoutedElements(nodes, edges);
     return { success: true, ...laidOut };
   } catch (error) {
-    return { success: false, nodes: [], edges: [], error: error instanceof Error ? error.message : String(error) };
+    return {
+      success: false,
+      nodes: [],
+      edges: [],
+      error: error instanceof Error ? error.message : String(error),
+      position: positionIn(text, error, offset),
+    };
   }
 }
 
-function addCommand(parsed: ParsedFlareCommand, temperature: number | undefined, prefix: string, nodes: FlareNode[], edges: FlareEdge[]): void {
+function addCommand(spec: FlareSpec, prefix: string, nodes: FlareNode[], edges: FlareEdge[]): void {
   const connect = (source: string, target: string, targetHandle: string) =>
     edges.push({ id: `${source}--${target}`, source, sourceHandle: 'output', target, targetHandle });
   const position = { x: 0, y: 0 };
 
   const inputId = `${prefix}-input`;
-  nodes.push({ id: inputId, type: 'textInput', position, data: { text: parsed.command, placeholder: 'Enter your prompt...' } });
+  const data: TextInputNodeData = {
+    text: spec.prompt,
+    placeholder: 'Enter your prompt...',
+    ...(spec.temp === undefined ? {} : { temperature: spec.temp }),
+    ...(spec.maxTokens === undefined ? {} : { maxTokens: spec.maxTokens }),
+    ...(spec.system === undefined ? {} : { system: spec.system }),
+    ...(spec.strict ? { strict: true } : {}),
+  };
+  nodes.push({ id: inputId, type: 'textInput', position, data });
 
-  let last = parsed.model.map((model, i) => {
+  let last = spec.model.map((model, i) => {
     const id = `${prefix}-model-${i}`;
-    nodes.push({ id, type: 'modelQuery', position, data: { model, models: [model], ...(temperature === undefined ? {} : { temperature }) } });
+    nodes.push({ id, type: 'modelQuery', position, data: { model, models: [model] } });
     connect(inputId, id, 'input');
     return id;
   });
 
-  parsed.postProcessing.forEach((operation, i) => {
+  spec.operations.forEach(({ name, model }, i) => {
     const id = `${prefix}-post-${i}`;
-    const model = parsed[`${operation}_model`] as string | undefined;
     nodes.push({
       id,
       type: 'postProcessing',
       position,
-      data: {
-        operation: operation as PostProcessingNodeData['operation'],
-        inputCount: i === 0 ? Math.max(2, last.length) : 1,
-        ...(model ? { model } : {}),
-      },
+      data: { operation: name, inputCount: i === 0 ? Math.max(2, last.length) : 1, ...(model ? { model } : {}) },
     });
     last.forEach((source, j) => connect(source, id, `input-${j}`));
     last = [id];
   });
 
   const outputId = `${prefix}-output`;
-  nodes.push({ id: outputId, type: 'output', position, data: { displayMode: 'text', content: null } });
+  nodes.push({ id: outputId, type: 'output', position, data: { displayMode: 'markdown', content: null } });
   last.forEach((source) => connect(source, outputId, 'input'));
 }
 

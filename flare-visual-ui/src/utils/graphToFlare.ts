@@ -3,7 +3,16 @@
  * The single source of truth for what a graph means: the Syntax pane shows its
  * text and Run executes the same text.
  */
-import { escapeFlarePrompt, parseFlareCommand, type ParsedFlareCommand } from '@flare/core';
+import {
+  FlareParseError,
+  parseFlareCommand,
+  modelOperations,
+  patterns,
+  printFlare,
+  resolveModelId,
+  type OperationSpec,
+  type ParsedFlareCommand,
+} from '@flare/core';
 import type {
   FlareNode,
   ModelQueryNodeData,
@@ -13,6 +22,8 @@ import type {
 } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
 import { topologicalSort } from './topologicalSort';
+import { getOperationById } from '../constants/postProcessing';
+import { unconnectedNodes } from './connections';
 
 export interface CompiledWorkflow {
   inputId: string;
@@ -20,8 +31,9 @@ export interface CompiledWorkflow {
   modelSlots: { nodeId: string; start: number; count: number }[];
   modelNodeIds: string[];
   postNodeIds: string[];
-  /** Operation of each post node, and the post node to show the result on if there is no Output. */
+  /** Operation of each post node, and its position among the command's operations. */
   postOperations: string[];
+  postSteps: number[];
   outputIds: string[];
   /** Model ids in command order. */
   models: string[];
@@ -38,8 +50,6 @@ export interface CompilationResult {
   warnings: string[];
 }
 
-const MODEL_ID = /^[^\s,`{}]+$/;
-
 export function compileGraphToFlare(nodes: FlareNode[], edges: FlareEdge[]): CompilationResult {
   const { errors, warnings } = validateGraph(nodes, edges);
   const workflows: CompiledWorkflow[] = [];
@@ -51,7 +61,19 @@ export function compileGraphToFlare(nodes: FlareNode[], edges: FlareEdge[]): Com
 
   compilePaths(nodes, edges, workflows, errors, warnings);
 
-  if (workflows.length === 0 && errors.length === 0) errors.push('No valid workflows to compile');
+  if (workflows.length === 0 && errors.length === 0) {
+    errors.push(
+      'Nothing is connected yet: drag from the dot on the right of a Prompt to a Model, then from the Model to an Output.'
+    );
+  }
+  const loose = unconnectedNodes(nodes, edges).size;
+  if (loose > 0) {
+    warnings.push(
+      loose === 1
+        ? '1 node is not connected and is not part of the run.'
+        : `${loose} nodes are not connected and are not part of the run.`
+    );
+  }
 
   return {
     success: errors.length === 0,
@@ -185,7 +207,7 @@ function compilePath(
     const types = sources(node.id).map(typeOf);
     if (node.type === 'modelQuery' && types.some((t) => t !== 'textInput')) {
       throw new Error(
-        'Chaining is not supported: a model cannot read the answer of another node. Connect the Text Input to each model.'
+        'Chaining is not supported: a model cannot read the answer of another node. Connect the Prompt to each model.'
       );
     }
     if (node.type === 'postProcessing' || node.type === 'output') {
@@ -197,94 +219,87 @@ function compilePath(
         );
       }
       if (node.type === 'postProcessing' && types.includes('textInput')) {
-        throw new Error('Post-Processing needs model answers: connect the Text Input to a Model Query node.');
+        throw new Error('An Operation needs model answers: connect the Prompt to a Model node.');
       }
     }
   }
 
   const inputs = path.filter((n) => n.type === 'textInput');
-  if (inputs.length > 1) throw new Error('A FLARE command has one prompt: two Text Inputs cannot be combined.');
+  if (inputs.length > 1) throw new Error('A FLARE command has one prompt: two Prompts cannot be combined.');
   const input = inputs[0];
-  const prompt = ((input.data as TextInputNodeData).text ?? '').trim();
-  if (!prompt) throw new Error('Text Input is empty: enter a prompt');
+  const settings = input.data as TextInputNodeData;
+  const prompt = (settings.text ?? '').trim();
+  if (!prompt) throw new Error('The Prompt is empty: write what to ask');
 
   const inner = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
   const ordered = topologicalSort(path, inner).order.map((id) => byId.get(id)!);
   const models: string[] = [];
   const modelSlots: CompiledWorkflow['modelSlots'] = [];
   const temperatures: number[] = [];
-  const operations: string[] = [];
-  const operationModels = new Map<string, string>();
-  const postNodeIds: string[] = [];
-  const postOperations: string[] = [];
+  const legacy: string[] = [];
+  const posts: { id: string; spec: OperationSpec }[] = [];
 
   const checkModel = (model: string) => {
-    if (!MODEL_ID.test(model)) throw new Error(`Invalid model id: "${model}"`);
+    if (!patterns.modelId.test(model)) throw new Error(`Invalid model id: "${model}"`);
+    const sent = resolveModelId(model);
+    const warning = `${model} is not a relay model: it is sent as ${sent}.`;
+    if (sent !== model && !warnings.includes(warning)) warnings.push(warning);
   };
 
   for (const node of ordered) {
     if (node.type !== 'modelQuery') continue;
     const data = node.data as ModelQueryNodeData & { postProcessing?: string };
     const own = data.models?.length ? data.models : data.model ? [data.model] : [];
-    if (own.length === 0) throw new Error('A Model Query node has no model selected');
+    if (own.length === 0) throw new Error('A Model node has no model selected');
     own.forEach(checkModel);
     modelSlots.push({ nodeId: node.id, start: models.length, count: own.length });
     models.push(...own);
     if (data.temperature !== undefined) temperatures.push(data.temperature);
     // Saved workflows from before post-processing had its own node.
-    if (data.postProcessing && !operations.includes(data.postProcessing)) operations.push(data.postProcessing);
+    if (data.postProcessing && !legacy.includes(data.postProcessing)) legacy.push(data.postProcessing);
   }
   for (const node of ordered) {
     if (node.type !== 'postProcessing') continue;
     const { operation, model } = node.data as PostProcessingNodeData;
-    if (postOperations.includes(operation)) {
-      throw new Error(`A FLARE command runs each operation once: "${operation}" appears twice on one path.`);
-    }
-    // A legacy Model Query setting may already have added it.
-    if (!operations.includes(operation)) operations.push(operation);
-    if (model) {
-      checkModel(model);
-      operationModels.set(operation, model);
-    }
-    postNodeIds.push(node.id);
-    postOperations.push(operation);
+    // A model left over from another operation does not apply to one that calls none.
+    const own = modelOperations.has(operation) ? model : undefined;
+    if (own) checkModel(own);
+    posts.push({ id: node.id, spec: { name: operation, ...(own ? { model: own } : {}) } });
   }
+  // A legacy Model Query setting that a node also names runs once.
+  const extra = legacy
+    .filter((name) => !posts.some((p) => p.spec.name === name))
+    .map((name) => ({ name: name as OperationSpec['name'] }));
+  const operations = [...extra, ...posts.map((p) => p.spec)];
 
-  // A Parameter node counts for the command it is wired into, at any node of the path.
-  const parameters = nodes.filter(
-    (n) =>
-      n.type === 'parameter' &&
-      (n.data as ParameterNodeData).paramType === 'temperature' &&
-      edges.some((e) => (e.source === n.id && ids.has(e.target)) || (e.target === n.id && ids.has(e.source)))
-  );
-  const fromParameters = [...new Set(parameters.map((n) => (n.data as ParameterNodeData).value))];
-  const fromModels = [...new Set(temperatures)];
-  const conflict = (values: number[], what: string) =>
-    new Error(
-      `A FLARE command has one temperature, but its ${what} differ (${values.join(', ')}). Set them to the same value.`
-    );
-  if (fromParameters.length > 1) throw conflict(fromParameters, 'Temperature nodes');
-  if (fromParameters.length === 0 && fromModels.length > 1) throw conflict(fromModels, 'Model Query nodes');
-  const temperature = fromParameters[0] ?? fromModels[0];
-  if (fromParameters.length === 1 && fromModels.some((t) => t !== temperature)) {
-    const warning = `The Temperature node (${temperature}) replaces the Model Query setting (${fromModels.join(', ')}).`;
+  const temperature = commandTemperature(nodes, edges, ids, settings.temperature, temperatures, warnings);
+
+  let text: string;
+  try {
+    text = printFlare({
+      model: models,
+      ...(temperature === undefined ? {} : { temp: temperature }),
+      ...(settings.maxTokens === undefined ? {} : { maxTokens: settings.maxTokens }),
+      ...(settings.system?.trim() ? { system: settings.system } : {}),
+      strict: Boolean(settings.strict),
+      operations,
+      prompt,
+    });
+  } catch (error) {
+    if (error instanceof FlareParseError) throw new Error(error.message);
+    throw error;
+  }
+  skippedOperations(operations, models.length).forEach((warning) => {
     if (!warnings.includes(warning)) warnings.push(warning);
-  }
-
-  const parts = ['flare', `model:${models.join(',')}`];
-  if (temperature !== undefined) parts.push(`temp:${plainDecimal(temperature)}`);
-  for (const operation of operations) {
-    const model = operationModels.get(operation);
-    parts.push(model ? `${operation}:${model}` : operation);
-  }
-  const text = `{ ${parts.join(' ')} \`${escapeFlarePrompt(prompt)}\` }`;
+  });
 
   return {
     inputId: input.id,
     modelSlots,
     modelNodeIds: modelSlots.map((slot) => slot.nodeId),
-    postNodeIds,
-    postOperations,
+    postNodeIds: posts.map((p) => p.id),
+    postOperations: posts.map((p) => p.spec.name),
+    postSteps: posts.map((_, i) => extra.length + i),
     outputIds: ends.filter((id) => typeOf(id) === 'output'),
     models,
     command: parseFlareCommand(text),
@@ -292,20 +307,78 @@ function compilePath(
   };
 }
 
-/** The number as typed; the parser takes no exponent notation. */
-const plainDecimal = (value: number) => (String(value).includes('e') ? value.toFixed(20).replace(/\.?0+$/, '') : String(value));
+/** A Temperature node decides, then the command setting, then what Model Query nodes of old workflows say. */
+function commandTemperature(
+  nodes: FlareNode[],
+  edges: FlareEdge[],
+  path: Set<string>,
+  setting: number | undefined,
+  fromModelNodes: number[],
+  warnings: string[]
+): number | undefined {
+  // A Parameter node counts for the command it is wired into, at any node of the path.
+  const parameters = nodes.filter(
+    (n) =>
+      n.type === 'parameter' &&
+      (n.data as ParameterNodeData).paramType === 'temperature' &&
+      edges.some((e) => (e.source === n.id && path.has(e.target)) || (e.target === n.id && path.has(e.source)))
+  );
+  const fromParameters = [...new Set(parameters.map((n) => (n.data as ParameterNodeData).value))];
+  const fromModels = [...new Set(fromModelNodes)];
+  const conflict = (values: number[], what: string, fix: string) =>
+    new Error(`A FLARE command has one temperature, but its ${what} differ (${values.join(', ')}). ${fix}`);
+  const replaced = (by: string, value: number, what: string, others: number[]) => {
+    const warning = `${by} (${value}) replaces ${what} (${others.join(', ')}).`;
+    if (others.some((t) => t !== value) && !warnings.includes(warning)) warnings.push(warning);
+  };
+  if (fromParameters.length > 1) {
+    throw conflict(fromParameters, 'Temperature nodes', 'Set them to the same value, or remove all but one.');
+  }
+  if (fromParameters.length === 1) {
+    replaced('The Temperature node', fromParameters[0], 'the Model node setting', fromModels);
+    if (setting !== undefined) replaced('The Temperature node', fromParameters[0], 'the command setting', [setting]);
+    return fromParameters[0];
+  }
+  if (setting !== undefined) {
+    replaced('The command setting', setting, 'the Model node setting', fromModels);
+    return setting;
+  }
+  if (fromModels.length > 1) {
+    throw conflict(fromModels, 'Model nodes', 'Set one temperature under Command options on the Prompt.');
+  }
+  return fromModels[0];
+}
 
-/** The temperature a Parameter node sets for a command containing this Model Query node. */
-export function temperatureFromParameter(nodes: FlareNode[], edges: FlareEdge[], modelNodeId: string): number | undefined {
+/** `vote`, `sum` and `diff` do nothing to a single answer. */
+function skippedOperations(operations: OperationSpec[], models: number): string[] {
+  let answers = models;
+  const warnings: string[] = [];
+  for (const { name } of operations) {
+    if (name === 'filter') continue;
+    if (answers < 2 && (name === 'vote' || name === 'sum' || name === 'diff')) {
+      const label = getOperationById(name)?.name ?? name;
+      warnings.push(`${label} has only one answer to work on and will do nothing.`);
+    }
+    answers = 1;
+  }
+  return warnings;
+}
+
+/** The temperature a Parameter node sets for the commands of this Text Input. */
+export function temperatureFromParameter(nodes: FlareNode[], edges: FlareEdge[], inputId: string): number | undefined {
   if (!nodes.some((n) => n.type === 'parameter')) return undefined;
-  const workflow = compileGraphToFlare(nodes, edges).workflows.find((w) => w.modelNodeIds.includes(modelNodeId));
-  const ids = new Set(workflow ? [workflow.inputId, ...workflow.modelNodeIds, ...workflow.postNodeIds, ...workflow.outputIds] : []);
+  const ids = new Set(downstream(inputId, nodes, edges).map((n) => n.id));
   const parameter = nodes.find(
     (n) =>
       n.type === 'parameter' &&
       edges.some((e) => (e.source === n.id && ids.has(e.target)) || (e.target === n.id && ids.has(e.source)))
   );
   return parameter ? (parameter.data as ParameterNodeData).value : undefined;
+}
+
+/** Model Query nodes fed by this Text Input. */
+export function modelNodesOf(nodes: FlareNode[], edges: FlareEdge[], inputId: string): FlareNode[] {
+  return downstream(inputId, nodes, edges).filter((n) => n.type === 'modelQuery');
 }
 
 function validateGraph(nodes: FlareNode[], edges: FlareEdge[]) {

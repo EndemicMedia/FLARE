@@ -8,6 +8,7 @@ export interface PostProcessingOperation {
   name: string;
   description: string;
   requiresMultipleModels: boolean;
+  /** Name of the icon the editor draws. */
   icon: string;
   color: string;
 }
@@ -16,50 +17,50 @@ export const POST_PROCESSING_OPERATIONS: PostProcessingOperation[] = [
   {
     id: 'sum',
     name: 'Summarize',
-    description: 'Summarize multiple responses into one coherent response',
+    description: 'A model writes one summary of the answers',
     requiresMultipleModels: false,
-    icon: '📝',
-    color: '#3498db'
+    icon: 'align-left',
+    color: '#c2255c'
   },
   {
     id: 'vote',
     name: 'Vote',
-    description: 'Select and return the best response from multiple models',
+    description: 'A judge model picks the best answer, which is returned unchanged',
     requiresMultipleModels: true,
-    icon: '🗳️',
-    color: '#e74c3c'
+    icon: 'award',
+    color: '#c2255c'
   },
   {
     id: 'comb',
     name: 'Combine',
     description: 'Combine all responses with separators',
     requiresMultipleModels: true,
-    icon: '🔗',
-    color: '#2ecc71'
+    icon: 'layers',
+    color: '#c2255c'
   },
   {
     id: 'diff',
     name: 'Difference',
-    description: 'Compare and analyze differences between responses',
+    description: 'A model describes how the answers differ',
     requiresMultipleModels: true,
-    icon: '⚖️',
-    color: '#f39c12'
+    icon: 'columns',
+    color: '#c2255c'
   },
   {
     id: 'exp',
     name: 'Expand',
-    description: 'Expand on the response with additional detail',
+    description: 'A model expands the first answer, using the others as context',
     requiresMultipleModels: false,
-    icon: '🔍',
-    color: '#9b59b6'
+    icon: 'maximize',
+    color: '#c2255c'
   },
   {
     id: 'filter',
     name: 'Filter',
-    description: 'Filter and keep only high-quality responses',
+    description: 'Removes very short and near-duplicate answers. It does not judge quality',
     requiresMultipleModels: true,
-    icon: '🔬',
-    color: '#1abc9c'
+    icon: 'filter',
+    color: '#c2255c'
   }
 ];
 

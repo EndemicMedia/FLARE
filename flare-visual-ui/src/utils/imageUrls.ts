@@ -11,7 +11,14 @@ export function holdImageUrl(url: string): void {
 }
 
 export function releaseImageUrls(graphs: { nodes: FlareNode[] }[]): void {
-  const shown = new Set(graphs.flatMap((g) => g.nodes.map((n) => (n.data as { imageUrl?: string }).imageUrl)));
+  const shown = new Set(
+    graphs.flatMap((g) =>
+      g.nodes.flatMap((n) => {
+        const { imageUrl, imageUrls = [] } = n.data as { imageUrl?: string; imageUrls?: string[] };
+        return [imageUrl, ...imageUrls];
+      })
+    )
+  );
   held.forEach((url) => {
     if (shown.has(url)) return;
     URL.revokeObjectURL(url);

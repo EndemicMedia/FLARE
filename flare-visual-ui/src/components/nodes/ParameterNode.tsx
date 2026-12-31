@@ -4,6 +4,7 @@ import type { NodeProps } from 'reactflow';
 import type { ParameterNodeData } from '../../types/nodes';
 import { FiSliders, FiX } from 'react-icons/fi';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
+import { NotConnected } from './NotConnected';
 import '../../styles/nodes.css';
 
 // Prevent drag from blocking slider interactions
@@ -67,6 +68,7 @@ export const ParameterNode = memo(function ParameterNode({ data, id }: NodeProps
       </div>
 
       <div className="node-content">
+        <NotConnected id={id} />
         <div className="parameter-control">
           <div className="parameter-value-display">
             {value.toFixed(2)}

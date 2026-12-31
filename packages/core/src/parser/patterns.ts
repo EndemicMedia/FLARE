@@ -2,30 +2,31 @@
  * FLARE parser constants and configuration.
  * Shared regex patterns, default values, and validation rules.
  *
- * Inside the backticks of a prompt, `\`` is a literal backtick, `\\` a literal
- * backslash and `\{` a literal brace. Any other backslash is kept as written.
+ * The grammar itself is in `scanner.ts` and docs/LANGUAGE.md. Inside backticks,
+ * `\`` is a literal backtick, `\\` a literal backslash and `\{` a literal brace.
+ * Any other backslash is kept as written.
  */
 
 /** FLARE command syntax patterns */
 export const patterns = {
-  /** Exactly one command: { flare model:name temp:0.8 sum `prompt` } */
-  flareCommand: /^\s*\{\s*flare\s+([^`{}]+?)\s*`((?:\\[\s\S]|[^\\`])+)`\s*\}\s*$/,
-
-  /** Every well-formed command in a text */
-  flareGlobal: /\{\s*flare\s+[^`{}]+?\s*`(?:\\[\s\S]|[^\\`])+`\s*\}/g,
-
   /** The opening of a command */
   flareStart: /\{\s*flare\s/,
 
   /** Parameter splitting (whitespace) */
   parameterSplit: /\s+/,
+
+  /** `{$name}`, reserved for a later version */
+  reference: /\{\$[A-Za-z_][A-Za-z0-9_-]*\}/,
+
+  /** A model id as it can be written in a command */
+  modelId: /^[^\s,`{}]+$/,
 } as const;
 
-/** Default values for parsed commands */
+/** Values used when a parameter is not written */
 export const defaults = {
   temperature: 1.0,
-  model: [] as string[],
-  postProcessing: [] as string[],
+  model: ['auto'] as readonly string[],
+  postProcessing: [] as readonly string[],
 } as const;
 
 /** Supported post-processing commands */
@@ -37,6 +38,9 @@ export const postProcessingCommands = new Set([
   'exp',    // Expansion
   'filter', // Filtering
 ]);
+
+/** Operations that call a model, and so may name one */
+export const modelOperations = new Set(['sum', 'vote', 'diff', 'exp']);
 
 /** Parameter validation rules */
 export const validation = {

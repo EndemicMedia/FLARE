@@ -11,12 +11,19 @@ export interface ImageGenerationOptions {
   width?: number;
   height?: number;
   seed?: number | null;
+  /** Other model parameters; sent only to a model that lists them. */
+  params?: Record<string, string | number | boolean>;
 }
 
 /** Sizes must be multiples of 16 between 64 and 2048. */
 export function clampDimension(value: number | undefined, fallback = 1024): number {
   const wanted = Number.isFinite(value) ? (value as number) : fallback;
   return Math.min(2048, Math.max(64, Math.round(wanted / 16) * 16));
+}
+
+/** How many images one Image node makes per run. */
+export function imageCount(value: number | undefined): number {
+  return Number.isFinite(value) ? Math.min(4, Math.max(1, Math.trunc(value as number))) : 1;
 }
 
 /** The relay refuses negative seeds; without one it uses 0. */
@@ -51,11 +58,21 @@ export async function generateImage(
   };
   const listed = wanted === 'auto' ? [] : await client.listMediaModels();
   const model = usableImageModel(listed, wanted, prompt);
-  const accepted = supportedSettings(listed, model, settings);
+  const takes = model === 'auto' ? undefined : listed.find((m) => m.id === model)?.params;
+  const extras = Object.entries(options.params ?? {}).filter(([name, value]) => value !== '' && takes && name in takes);
+  const accepted = { ...Object.fromEntries(extras), ...supportedSettings(listed, model, settings) };
   const handle = await client.startJob('image', { prompt, model, ...accepted }, { signal });
   const job = await client.waitForJob(handle, { signal });
   const artifact = job.artifacts?.[0];
   if (!artifact) throw new Error('The image job finished without a result');
   const blob = await client.fetchArtifact(artifact.id, { signal });
-  return URL.createObjectURL(blob);
+  const url = URL.createObjectURL(blob);
+  extensions.set(url, /^image\/(png|jpeg|webp|gif)$/.exec(blob.type ?? '')?.[1] ?? 'png');
+  return url;
 }
+
+const extensions = new Map<string, string>();
+
+/** A file name for downloading a generated image. */
+export const imageFileName = (url: string, index = 0): string =>
+  `flare-image-${index + 1}.${(extensions.get(url) ?? 'png').replace('jpeg', 'jpg')}`;

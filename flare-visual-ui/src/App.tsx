@@ -11,7 +11,8 @@ import ReactFlow, {
   type ReactFlowInstance,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
-import { FiCode, FiSettings } from 'react-icons/fi';
+import { FiCode, FiSettings, FiGrid, FiSave, FiFolder, FiLink, FiPlay, FiLoader, FiCheck, FiX } from 'react-icons/fi';
+import { CommandDock } from './components/CommandDock';
 import { TextInputNode } from './components/nodes/TextInputNode';
 import { ModelQueryNode } from './components/nodes/ModelQueryNode';
 import { ParameterNode } from './components/nodes/ParameterNode';
@@ -32,12 +33,16 @@ import { useWorkflowSync } from './hooks/useWorkflowSync';
 import { runWorkflow } from './utils/runWorkflow';
 import { cancelRun } from './utils/runController';
 import { getLayoutedElements } from './utils/autoLayout';
+import { connectNewNode } from './utils/connections';
+import { useKeepVisible } from './hooks/useKeepVisible';
 import { validateConnection } from './utils/connectionValidator';
 import { freePosition } from './utils/freePosition';
 import { stripRuntimeState } from './utils/sanitizeWorkflow';
 import { ExecutionMonitor } from './components/ExecutionMonitor';
 import type { FlareNode } from './types/nodes';
 import { DEFAULT_IMAGE_MODEL } from './engine/imageGeneration';
+import { CallEstimate } from './components/CallEstimate';
+import { useRunEstimate } from './hooks/useRunEstimate';
 
 // Cast helpers: ReactFlow callbacks hand back raw Node objects, but the store
 // works with FlareNode (Node narrowed to our NodeType/NodeData unions).
@@ -52,6 +57,29 @@ const nodeTypes: NodeTypes = {
   output: OutputNode,
   imageGeneration: ImageGenerationNode,
 };
+
+/** The colour of a node's kind, as in the toolbar and the command text. */
+const MINIMAP_COLORS: Record<string, string> = {
+  textInput: 'var(--k-prompt)',
+  modelQuery: 'var(--k-model)',
+  parameter: 'var(--k-param)',
+  postProcessing: 'var(--k-op)',
+  output: 'var(--k-out)',
+  imageGeneration: 'var(--k-image)',
+};
+const minimapColor = (node: Node) => MINIMAP_COLORS[node.type ?? ''] ?? 'var(--line-strong)';
+
+const narrowCanvas = () => (document.querySelector('.reactflow-canvas')?.clientWidth || Infinity) < 600;
+
+/** Fit the graph to the canvas. A phone cannot show it readably: there, the result or the prompt. */
+function frameGraph(flow: ReactFlowInstance | null): void {
+  const { nodes, executionState } = useFlareWorkflowStore.getState();
+  const focus =
+    (executionState === 'completed' ? nodes.find((n) => n.type === 'output') : undefined) ??
+    nodes.find((n) => n.type === 'textInput');
+  if (narrowCanvas() && focus) flow?.fitView({ nodes: [{ id: focus.id }], duration: 300, padding: 0.08, maxZoom: 1 });
+  else flow?.fitView({ duration: 300, padding: 0.15, maxZoom: 1.2 });
+}
 
 // Register custom edge types
 const edgeTypes = {
@@ -73,13 +101,17 @@ function App() {
     nodes, edges,
     onNodesChange, onEdgesChange,
     applyGraph, recordHistory,
-    addNode, addEdge: storeAddEdge,
+    addConnected, addEdge: storeAddEdge,
+    loadNotice, dismissLoadNotice,
     executionState,
-    saveWorkflowToFile, loadWorkflowFromFile
+    saveWorkflowToFile, loadWorkflowFromFile, graphEpoch
   } = useFlareWorkflowStore();
+  const { estimate, maxCalls, over } = useRunEstimate();
 
   // Auto-sync workflow to URL and localStorage
-  const { shareWorkflow, loadError } = useWorkflowSync();
+  const { shareWorkflow, loadError, previous, restorePrevious, dismissPrevious } = useWorkflowSync();
+  const [linkErrorSeen, setLinkErrorSeen] = useState(false);
+  const linkError = linkErrorSeen ? null : loadError;
 
   const [showSyntax, setShowSyntax] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -103,26 +135,37 @@ function App() {
   // ReactFlow instance — captured on init so we can auto-fit the view.
   const reactFlowInstance = useRef<ReactFlowInstance | null>(null);
 
-  // Auto-zoom to fit all nodes whenever a node is added or removed.
+  useKeepVisible(reactFlowInstance);
+
+  // Show the whole graph whenever a node is added or removed, or a graph is replaced.
   useEffect(() => {
-    if (!reactFlowInstance.current) return;
-    const id = window.setTimeout(
-      () => reactFlowInstance.current?.fitView({ duration: 300, padding: 0.2 }),
-      50
-    );
+    const id = window.setTimeout(() => frameGraph(reactFlowInstance.current), 50);
     return () => window.clearTimeout(id);
-  }, [nodes.length, showSyntax]);
+  }, [nodes.length, showSyntax, graphEpoch]);
+
+  // A wide canvas stays where the user put it after a run; a phone moves to the result.
+  useEffect(() => {
+    if (executionState !== 'completed' || !narrowCanvas()) return;
+    const id = window.setTimeout(() => frameGraph(reactFlowInstance.current), 50);
+    return () => window.clearTimeout(id);
+  }, [executionState]);
 
   const onConnect = useCallback(
     (params: Connection | Edge) => storeAddEdge(params as Edge),
     [storeAddEdge]
   );
 
+  /** Add a node, wired up when there is only one way to do it. */
+  const addNode = (node: FlareNode) => {
+    const next = connectNewNode(node, nodes, edges);
+    addConnected(next.nodes, next.edges);
+  };
+
   const addTextInputNode = () => {
     const newNode: Node = {
       id: `input-${Date.now()}`,
       type: 'textInput',
-      position: freePosition(nodes, 50),
+      position: freePosition(nodes, 20),
       data: { text: '', placeholder: 'Enter your prompt...' },
     };
     logger.debug('Adding TextInput node:', newNode);
@@ -133,7 +176,7 @@ function App() {
     const newNode: Node = {
       id: `model-${Date.now()}`,
       type: 'modelQuery',
-      position: freePosition(nodes, 400),
+      position: freePosition(nodes, 380),
       data: { models: ['auto'] },
     };
     logger.debug('Adding ModelQuery node:', newNode);
@@ -144,8 +187,8 @@ function App() {
     const newNode: Node = {
       id: `output-${Date.now()}`,
       type: 'output',
-      position: freePosition(nodes, 850),
-      data: { displayMode: 'text' as const, content: null },
+      position: freePosition(nodes, 1140),
+      data: { displayMode: 'markdown' as const, content: null },
     };
     logger.debug('Adding Output node:', newNode);
     addNode(asFlareNode(newNode));
@@ -155,7 +198,7 @@ function App() {
     const newNode: Node = {
       id: `postproc-${Date.now()}`,
       type: 'postProcessing',
-      position: freePosition(nodes, 650),
+      position: freePosition(nodes, 780),
       data: { operation: 'vote' },
     };
     logger.debug('Adding PostProcessing node:', newNode);
@@ -166,7 +209,7 @@ function App() {
     const newNode: Node = {
       id: `image-${Date.now()}`,
       type: 'imageGeneration',
-      position: freePosition(nodes, 400),
+      position: freePosition(nodes, 380),
       data: {
         model: DEFAULT_IMAGE_MODEL,
         width: 1024,
@@ -225,224 +268,238 @@ function App() {
 
   const isRunning = executionState === 'running';
 
+  const ADD_BUTTONS = [
+    { kind: 'input', label: 'Prompt', add: addTextInputNode },
+    { kind: 'model', label: 'Model', add: addModelQueryNode },
+    { kind: 'post', label: 'Operation', add: addPostProcessingNode },
+    { kind: 'output', label: 'Output', add: addOutputNode },
+    { kind: 'image', label: 'Image', add: addImageGenerationNode },
+  ];
+
+  const openGallery = () => document.querySelector<HTMLButtonElement>('[data-gallery-button]')?.click();
+
+  const editAsText = () => {
+    setShowSyntax(true);
+    window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('.syntax-editor')?.focus(), 0);
+  };
+
   return (
-    <div style={{ width: '100%', height: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <header className="app-header">
-        <div className="max-w-full mx-auto px-4 py-4">
-          <h1 className="text-2xl font-bold">
-            FLARE Visual Workflow Builder
+    <div className="app-shell">
+      <header className="app-bar">
+        <div className="app-brand">
+          <span className="app-mark" aria-hidden="true">{'{}'}</span>
+          <h1>
+            FLARE <span>Visual Workflow Builder</span>
           </h1>
-          <p className="text-sm mt-1">
-            Build AI orchestration workflows visually
-          </p>
+        </div>
+
+        <div className="bar-middle">
+          <div className="tb-group" role="group" aria-label="Add a node">
+            <span className="tb-label" aria-hidden="true">Add</span>
+            {ADD_BUTTONS.map(({ kind, label, add }) => (
+              <button key={kind} type="button" onClick={() => add()} className={`tb-btn add ${kind}`} aria-label={`Add ${label.toLowerCase()}`} title={`Add ${label.toLowerCase()} node`}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="tb-group" role="group" aria-label="Workflow">
+            <TemplateManager />
+            <button
+              type="button"
+              onClick={() => setShowSyntax(!showSyntax)}
+              className={`tb-btn outlined ${showSyntax ? 'active' : ''}`}
+              title="Toggle FLARE Syntax View"
+            >
+              <FiCode aria-hidden="true" />
+              <span>
+                <span className="sr-only">{showSyntax ? 'Hide ' : 'Show '}</span>Syntax
+              </span>
+            </button>
+            <button type="button" onClick={handleAutoLayout} className="tb-btn file" title="Auto-arrange nodes">
+              <FiGrid aria-hidden="true" /> <span className="wide-label">Auto Layout</span>
+            </button>
+            <input
+              type="file"
+              accept=".json"
+              style={{ display: 'none' }}
+              id="workflow-file-input"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  try {
+                    await loadWorkflowFromFile(file);
+                    logger.debug('Workflow loaded successfully');
+                  } catch (error) {
+                    console.error('Failed to load workflow:', error);
+                    setRunError('Failed to load workflow. Please check the file format.');
+                  }
+                  // Allow choosing the same file again.
+                  e.target.value = '';
+                }
+              }}
+            />
+            <button type="button" onClick={() => saveWorkflowToFile()} className="tb-btn file" title="Save workflow to file (Ctrl+S)">
+              <FiSave aria-hidden="true" /> <span className="wide-label">Save</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => document.getElementById('workflow-file-input')?.click()}
+              className="tb-btn file"
+              title="Load workflow from file"
+            >
+              <FiFolder aria-hidden="true" /> <span className="wide-label">Load</span>
+            </button>
+            <button type="button" onClick={handleShare} className="tb-btn file" title="Copy shareable link to clipboard">
+              <FiLink aria-hidden="true" /> <span className="wide-label">{showCopied ? 'Copied!' : 'Share'}</span>
+            </button>
+            <ThemeToggle />
+            <button type="button" onClick={() => setShowSettings(true)} className="tb-btn icon" title="Settings" aria-label="Settings">
+              <FiSettings />
+            </button>
+          </div>
+        </div>
+
+        <div className="tb-run">
+          <CallEstimate estimate={estimate} maxCalls={maxCalls} />
+          <button
+            type="button"
+            onClick={handleRunWorkflow}
+            disabled={isRunning || over}
+            className="tb-btn primary"
+            title={over ? 'Over the call limit' : 'Run the workflow (Ctrl+E)'}
+          >
+            {isRunning ? <FiLoader className="spin" aria-hidden="true" /> : <FiPlay aria-hidden="true" />}
+            <span>
+              {isRunning ? 'Running' : 'Run'}
+              <span className="run-word">{isRunning ? '...' : ' Workflow'}</span>
+            </span>
+          </button>
+          {isRunning && (
+            <button type="button" onClick={cancelRun} className="tb-btn danger" title="Cancel the run (Escape)">
+              Cancel
+            </button>
+          )}
         </div>
       </header>
-
-      {/* Toolbar */}
-      <div className="bg-white dark:bg-gray-900 border-b dark:border-gray-700 px-4 py-3 flex flex-wrap items-center gap-2 [&_button]:whitespace-nowrap">
-        <button
-          onClick={addTextInputNode}
-          className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors text-sm font-medium"
-        >
-          + Text Input
-        </button>
-        <button
-          onClick={addModelQueryNode}
-          className="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 transition-colors text-sm font-medium"
-        >
-          + Model Query
-        </button>
-        <button
-          onClick={addPostProcessingNode}
-          className="px-4 py-2 bg-pink-600 text-white rounded hover:bg-pink-700 transition-colors text-sm font-medium"
-        >
-          + Post-Processing
-        </button>
-        <button
-          onClick={addOutputNode}
-          className="px-4 py-2 bg-green-700 text-white rounded hover:bg-green-800 transition-colors text-sm font-medium"
-        >
-          + Output
-        </button>
-        <button
-          onClick={addImageGenerationNode}
-          className="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded hover:from-purple-700 hover:to-indigo-700 transition-colors text-sm font-medium"
-        >
-          + Image Gen
-        </button>
-        <div className="toolbar-spacer"></div>
-
-        <button
-          onClick={handleAutoLayout}
-          className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors text-sm font-medium"
-          title="Auto-arrange nodes (Dagre layout)"
-        >
-          ✨ Auto Layout
-        </button>
-
-        <input
-          type="file"
-          accept=".json"
-          style={{ display: 'none' }}
-          id="workflow-file-input"
-          onChange={async (e) => {
-            const file = e.target.files?.[0];
-            if (file) {
-              try {
-                await loadWorkflowFromFile(file);
-                logger.debug('Workflow loaded successfully');
-              } catch (error) {
-                console.error('Failed to load workflow:', error);
-                setRunError('Failed to load workflow. Please check the file format.');
-              }
-              // Allow choosing the same file again.
-              e.target.value = '';
-            }
-          }}
-        />
-
-        <button
-          onClick={() => saveWorkflowToFile()}
-          className="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition-colors text-sm font-medium"
-          title="Save workflow to file (Ctrl+S)"
-        >
-          💾 Save
-        </button>
-
-        <button
-          onClick={() => document.getElementById('workflow-file-input')?.click()}
-          className="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition-colors text-sm font-medium"
-          title="Load workflow from file"
-        >
-          📂 Load
-        </button>
-
-        <TemplateManager />
-
-        <button
-          onClick={handleShare}
-          className="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 transition-colors text-sm font-medium"
-          title="Copy shareable link to clipboard"
-        >
-          {showCopied ? '✓ Copied!' : '🔗 Share'}
-        </button>
-
-        <button
-          onClick={() => setShowSyntax(!showSyntax)}
-          className={`px-4 py-2 border rounded font-medium text-sm flex items-center gap-2 transition-colors btn-icon ${showSyntax ? 'btn-toggle-active' : ''}`}
-          title="Toggle FLARE Syntax View"
-        >
-          <FiCode />
-          {showSyntax ? 'Hide Syntax' : 'Show Syntax'}
-        </button>
-
-        <button
-          onClick={handleRunWorkflow}
-          disabled={isRunning}
-          className={`px-6 py-2 rounded font-medium text-sm transition-colors ${isRunning
-            ? 'bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed'
-            : 'bg-orange-700 text-white hover:bg-orange-800'
-            }`}
-        >
-          {isRunning ? '⏳ Running...' : '▶ Run Workflow'}
-        </button>
-
-        {isRunning && (
-          <button
-            onClick={cancelRun}
-            className="px-4 py-2 bg-red-700 text-white rounded hover:bg-red-800 text-sm font-medium"
-            title="Cancel the run (Escape)"
-          >
-            Cancel
-          </button>
-        )}
-
-        <button
-          onClick={() => setShowSettings(true)}
-          className="btn-icon px-3 py-2"
-          title="Settings (API key)"
-          aria-label="Settings"
-        >
-          <FiSettings />
-        </button>
-
-        <div className="toolbar-meta">
-          <span className="mr-2">Nodes: {nodes.length}</span>
-          <span>Connections: {edges.length}</span>
-          <ThemeToggle />
-        </div>
-      </div>
 
       <SettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} />
 
       {/* Connection validation toast */}
       {validationMessage && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-50 bg-red-700/90 text-white text-sm px-4 py-2 rounded-lg shadow-lg pointer-events-none">
-          ⚠️ {validationMessage}
+        <div className="toast top error">{validationMessage}</div>
+      )}
+
+      {(runError || linkError) && (
+        <div role="alert" className="toast bottom error">
+          <span>{runError ?? linkError}</span>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => (runError ? setRunError(null) : setLinkErrorSeen(true))}
+          >
+            <FiX />
+          </button>
         </div>
       )}
 
-      {(runError || loadError) && (
-        <div role="alert" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-lg flex gap-3 items-start bg-red-700 text-white text-sm px-4 py-2 rounded-lg shadow-lg whitespace-pre-line">
-          <span>{runError ?? loadError}</span>
-          {runError && (
-            <button type="button" aria-label="Dismiss" onClick={() => setRunError(null)} className="!p-0 !bg-transparent text-white">
-              ✕
-            </button>
+      {(previous || loadNotice) && (
+        <div className="notice-stack">
+          {previous && (
+            <div role="note" className="notice">
+              <span>Opened a shared workflow. Your own is kept, also under Examples, My templates.</span>
+              <button type="button" className="tb-btn outlined" onClick={restorePrevious}>
+                Restore my workflow
+              </button>
+              <button type="button" aria-label="Dismiss notice" className="tb-btn icon" onClick={dismissPrevious}>
+                <FiX />
+              </button>
+            </div>
+          )}
+          {loadNotice && (
+            <div role="note" className="notice">
+              <span>{loadNotice}</span>
+              <button type="button" aria-label="Dismiss notice" className="tb-btn icon" onClick={dismissLoadNotice}>
+                <FiX />
+              </button>
+            </div>
           )}
         </div>
       )}
 
       {/* Share copied toast */}
       {showCopied && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-50 bg-green-700/90 text-white text-sm px-4 py-2 rounded-lg shadow-lg pointer-events-none">
-          ✓ Link copied to clipboard!
+        <div className="toast top success">
+          <FiCheck aria-hidden="true" /> Link copied to clipboard!
         </div>
       )}
 
-      {/* Execution progress overlay */}
-      <ExecutionMonitor besideSyntax={showSyntax} />
-
-      {/* Canvas */}
-      <main style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        <div className="reactflow-canvas" style={{ flex: 1, position: 'relative' }}>
-          <HandleContextMenuContext.Provider
-            value={{
-              openHandleContextMenu: (nodeId, handleId, handleType, position) => {
-                setContextMenu({
-                  sourceNodeId: nodeId,
-                  sourceHandle: handleId,
-                  handleType,
-                  position
-                });
-              }
-            }}
-          >
-            <ReactFlow
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={nodeTypes}
-              edgeTypes={edgeTypes}
-              onNodesChange={onNodesChange}
-              onEdgesChange={onEdgesChange}
-              onConnect={onConnect}
-              // One delete path (useKeyboardShortcuts), so that every delete can be undone.
-              deleteKeyCode={null}
-              onNodeDragStart={recordHistory}
-              nodeDragThreshold={2}
-              onInit={(instance) => { reactFlowInstance.current = instance; }}
-              isValidConnection={isValidConnection}
-              fitView
-              defaultViewport={{ x: 0, y: 0, zoom: 0.8 }}
-              style={{ width: '100%', height: '100%' }}
+      <main className="workspace">
+        <div className="stage">
+          <div className="reactflow-canvas">
+            <HandleContextMenuContext.Provider
+              value={{
+                openHandleContextMenu: (nodeId, handleId, handleType, position) => {
+                  setContextMenu({
+                    sourceNodeId: nodeId,
+                    sourceHandle: handleId,
+                    handleType,
+                    position
+                  });
+                }
+              }}
             >
-              <Controls />
-              <MiniMap />
-              <Background variant={BackgroundVariant.Dots} gap={12} size={1} />
-            </ReactFlow>
-          </HandleContextMenuContext.Provider>
+              <ReactFlow
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={nodeTypes}
+                edgeTypes={edgeTypes}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onConnect={onConnect}
+                // One delete path (useKeyboardShortcuts), so that every delete can be undone.
+                deleteKeyCode={null}
+                // Each node has its own controls: the wrapper is not one more.
+                nodesFocusable={false}
+                onNodeDragStart={recordHistory}
+                nodeDragThreshold={2}
+                onInit={(instance) => {
+                  reactFlowInstance.current = instance;
+                  window.setTimeout(() => frameGraph(instance), 80);
+                }}
+                isValidConnection={isValidConnection}
+                fitView
+                // Far enough out to show a whole workflow on a phone.
+                minZoom={0.2}
+                defaultViewport={{ x: 0, y: 0, zoom: 0.8 }}
+                style={{ width: '100%', height: '100%' }}
+              >
+                <Controls />
+                {nodes.length > 0 && (
+                  <MiniMap nodeColor={minimapColor} nodeStrokeWidth={0} style={{ width: 160, height: 104 }} pannable />
+                )}
+                <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} />
+              </ReactFlow>
+            </HandleContextMenuContext.Provider>
+            {nodes.length === 0 && (
+              <div className="empty-canvas">
+                <h2>Ask several models one question</h2>
+                <p>Start from a worked example, or add a prompt and the models that should answer it.</p>
+                <div>
+                  <button type="button" className="tb-btn primary" onClick={openGallery}>
+                    Browse examples
+                  </button>
+                  <button type="button" className="tb-btn outlined" onClick={addTextInputNode}>
+                    Add a prompt
+                  </button>
+                </div>
+              </div>
+            )}
+            <ExecutionMonitor />
+          </div>
+          <CommandDock editing={showSyntax} onEdit={editAsText} />
         </div>
-        {showSyntax && <SyntaxView />}
+        {showSyntax && <SyntaxView onClose={() => setShowSyntax(false)} />}
 
         {/* Context Menu */}
         {contextMenu && (
@@ -467,7 +524,7 @@ function App() {
           />
         )}
       </main>
-    </div >
+    </div>
   );
 }
 

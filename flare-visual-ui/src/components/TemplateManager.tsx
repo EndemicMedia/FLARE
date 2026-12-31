@@ -1,279 +1,231 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { FiFolder, FiTrash2 } from 'react-icons/fi';
+/** The example gallery and the user's own saved templates. */
+import { useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { FiBookOpen, FiSearch, FiTrash2, FiX } from 'react-icons/fi';
 import { useFlareWorkflowStore } from '../store/flareWorkflowStore';
 import type { WorkflowData } from '../utils/workflowPersistence';
 import { logger } from '../utils/logger';
+import { readTemplates, writeTemplates } from '../utils/templates';
 import { checkGraph, stripRuntimeState } from '../utils/sanitizeWorkflow';
-import { PRESET_TEMPLATES, type StoredTemplate } from '../constants/presetTemplates';
-
-const TEMPLATES_STORAGE_KEY = 'flare_templates';
-
-// ---------------------------------------------------------------------------
-// localStorage helpers
-// ---------------------------------------------------------------------------
-
-function readTemplates(): StoredTemplate[] {
-  try {
-    const raw = localStorage.getItem(TEMPLATES_STORAGE_KEY);
-    if (!raw) return [];
-    return JSON.parse(raw) as StoredTemplate[];
-  } catch {
-    return [];
-  }
-}
-
-function writeTemplates(templates: StoredTemplate[]): void {
-  try {
-    localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(templates));
-  } catch (err) {
-    logger.error('Failed to write templates to localStorage:', err);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// TemplateManager component
-// ---------------------------------------------------------------------------
+import { GALLERY, searchGallery, type StoredTemplate } from '../constants/gallery';
+import { formatCalls } from '../utils/runReport';
+import { useDialog } from '../hooks/useDialog';
+import { CommandText } from './CommandText';
 
 export function TemplateManager() {
   const [open, setOpen] = useState(false);
-  const [userTemplates, setUserTemplates] = useState<StoredTemplate[]>([]);
-  const [saveName, setSaveName] = useState('');
-  const [showSaveInput, setShowSaveInput] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <>
+      <button
+        onClick={() => setOpen(true)}
+        className="tb-btn outlined"
+        data-gallery-button
+        title="Browse examples and your own templates"
+        aria-haspopup="dialog"
+      >
+        <FiBookOpen />
+        Examples
+      </button>
+      {open && createPortal(<GalleryDialog onClose={close} />, document.body)}
+    </>
+  );
+}
 
-  const nodes = useFlareWorkflowStore((state) => state.nodes);
-  const edges = useFlareWorkflowStore((state) => state.edges);
+const CATEGORIES = [...new Set(GALLERY.map((entry) => entry.category))];
+
+function GalleryDialog({ onClose }: { onClose: () => void }) {
+  const [tab, setTab] = useState<'examples' | 'mine'>('examples');
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const loadWorkflow = useFlareWorkflowStore((state) => state.loadWorkflow);
 
-  // Load templates from localStorage on mount and whenever panel opens
-  useEffect(() => {
-    if (open) {
-      setUserTemplates(readTemplates());
-    }
-  }, [open]);
+  const dialog = useDialog<HTMLDivElement>(onClose);
 
-  // Close panel on Escape or when clicking outside
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    window.addEventListener('keydown', onKey);
-    const handler = (e: MouseEvent) => {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => {
-      document.removeEventListener('mousedown', handler);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  // Arrow keys move between the two tabs.
+  const switchTab = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const next = tab === 'examples' ? 'mine' : 'examples';
+    setTab(next);
+    e.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+  };
 
-  const handleSave = useCallback(() => {
-    const name = saveName.trim();
-    if (!name) return;
-
-    const template: StoredTemplate = {
-      id: `tpl-${Date.now()}`,
-      name,
-      savedAt: new Date().toISOString(),
-      workflow: {
-        version: '1.0.0',
-        nodes: stripRuntimeState(nodes),
-        edges,
-        metadata: { name, updatedAt: new Date().toISOString() },
-      },
-    };
-
-    const updated = [...readTemplates(), template];
-    writeTemplates(updated);
-    setUserTemplates(updated);
-    setSaveName('');
-    setShowSaveInput(false);
-    logger.debug('Template saved:', name);
-  }, [saveName, nodes, edges]);
-
-  const handleDelete = useCallback((id: string) => {
-    const updated = readTemplates().filter((t) => t.id !== id);
-    writeTemplates(updated);
-    setUserTemplates(updated);
-    logger.debug('Template deleted:', id);
-  }, []);
-
-  const handleLoad = useCallback(
-    (workflow: WorkflowData) => {
-      try {
-        loadWorkflow({ ...workflow, ...checkGraph(workflow.nodes, workflow.edges) });
-      } catch (error) {
-        logger.error('Template cannot be loaded:', error);
-        return;
-      }
-      setOpen(false);
-      logger.debug('Template loaded');
-    },
-    [loadWorkflow]
-  );
-
-  const formatDate = (iso: string) => {
-    if (!iso) return '';
+  const load = (workflow: () => WorkflowData | undefined) => {
     try {
-      return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return '';
+      const data = workflow();
+      if (!Array.isArray(data?.nodes) || !Array.isArray(data.edges)) {
+        throw new Error('the saved entry holds no workflow.');
+      }
+      const { nodes, edges, notice } = checkGraph(data.nodes, data.edges);
+      // As with files and links, nothing of an earlier run comes along.
+      loadWorkflow({ ...data, nodes: stripRuntimeState(nodes), edges, notice });
+      onClose();
+    } catch (error) {
+      logger.error('Template cannot be loaded:', error);
+      setProblem(`This one cannot be loaded: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
-  return (
-    <div className="relative" ref={panelRef}>
-      {/* Trigger button */}
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className={`px-4 py-2 border rounded font-medium text-sm flex items-center gap-2 transition-colors ${
-          open
-            ? 'bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border-gray-300 dark:border-gray-600'
-            : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-gray-600 hover:bg-gray-50'
-        }`}
-        title="Browse and manage workflow templates"
-      >
-        <FiFolder size={14} />
-        Templates
-      </button>
+  const found = searchGallery(GALLERY, query, category);
 
-      {/* Dropdown panel */}
-      {open && (
-        <div role="dialog" aria-label="Workflow templates" className="absolute right-0 top-full mt-1 w-80 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl z-50 overflow-hidden">
-          {/* Header */}
-          <div className="px-4 py-3 bg-gray-50 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-            <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">Workflow Templates</span>
-            <button
-              onClick={() => setOpen(false)}
-              className="text-gray-400 hover:text-gray-600 text-xs"
-              title="Close"
-            >
-              ✕
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Examples and templates"
+        className="gallery"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="gallery-header">
+          <div className="gallery-tabs" role="tablist" onKeyDown={switchTab}>
+            <button role="tab" data-tab="examples" tabIndex={tab === 'examples' ? 0 : -1} aria-selected={tab === 'examples'} onClick={() => setTab('examples')}>
+              Examples
+            </button>
+            <button role="tab" data-tab="mine" tabIndex={tab === 'mine' ? 0 : -1} aria-selected={tab === 'mine'} onClick={() => setTab('mine')}>
+              My templates
             </button>
           </div>
+          <button className="tb-btn icon" onClick={onClose} title="Close" aria-label="Close">
+            <FiX />
+          </button>
+        </div>
 
-          {/* Save current workflow */}
-          <div className="px-4 py-3 border-b border-gray-100">
-            {showSaveInput ? (
-              <div className="flex gap-2">
-                <input
-                  autoFocus
-                  type="text"
-                  value={saveName}
-                  onChange={(e) => setSaveName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSave();
-                    if (e.key === 'Escape') { setShowSaveInput(false); setSaveName(''); }
-                  }}
-                  placeholder="Template name…"
-                  className="flex-1 px-2 py-1.5 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-400"
-                />
-                <button
-                  onClick={handleSave}
-                  disabled={!saveName.trim()}
-                  className="px-3 py-1.5 bg-blue-500 text-white text-sm rounded hover:bg-blue-600 disabled:opacity-40 transition-colors"
-                >
-                  Save
+        {problem && (
+          <p role="alert" className="node-error">
+            {problem}
+          </p>
+        )}
+
+        {tab === 'examples' ? (
+          <>
+            <div className="gallery-search">
+              <FiSearch />
+              <input
+                autoFocus
+                type="search"
+                aria-label="Search examples"
+                placeholder="Search by task, operation or model..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <div className="gallery-categories">
+              {[null, ...CATEGORIES].map((name) => (
+                <button key={name ?? 'all'} aria-pressed={category === name} onClick={() => setCategory(name)}>
+                  {name ?? 'All'}
                 </button>
-                <button
-                  onClick={() => { setShowSaveInput(false); setSaveName(''); }}
-                  className="px-2 py-1.5 bg-gray-200 text-gray-600 text-sm rounded hover:bg-gray-300 transition-colors"
-                >
-                  ✕
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => setShowSaveInput(true)}
-                className="w-full px-3 py-2 bg-blue-50 border border-blue-200 text-blue-700 text-sm rounded hover:bg-blue-100 transition-colors flex items-center gap-2 justify-center font-medium"
-              >
-                <span>+</span> Save current as template
-              </button>
-            )}
-          </div>
-
-          <div className="max-h-80 overflow-y-auto">
-            {/* User templates */}
-            {userTemplates.length > 0 && (
-              <div>
-                <div className="px-4 py-2 bg-gray-50 dark:bg-gray-800 border-b border-gray-100 dark:border-gray-700">
-                  <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">My Templates</span>
-                </div>
-                {userTemplates.map((tpl) => (
-                  <TemplateRow
-                    key={tpl.id}
-                    name={tpl.name}
-                    date={formatDate(tpl.savedAt)}
-                    onLoad={() => handleLoad(tpl.workflow)}
-                    onDelete={() => handleDelete(tpl.id)}
-                  />
-                ))}
-              </div>
-            )}
-
-            {/* Preset templates */}
-            <div>
-              <div className="px-4 py-2 bg-gray-50 dark:bg-gray-800 border-b border-gray-100 dark:border-gray-700">
-                <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Presets</span>
-              </div>
-              {PRESET_TEMPLATES.map((tpl) => (
-                <TemplateRow
-                  key={tpl.id}
-                  name={tpl.name}
-                  isPreset
-                  onLoad={() => handleLoad(tpl.workflow)}
-                />
               ))}
             </div>
-          </div>
-        </div>
-      )}
+            <h2 className="sr-only">Examples</h2>
+            {found.length === 0 ? (
+              <p className="gallery-empty">No example matches.</p>
+            ) : (
+              <ul className="gallery-grid">
+                {found.map((entry) => (
+                  <li key={entry.id} className="gallery-card">
+                    <h3>{entry.title}</h3>
+                    <p>{entry.description}</p>
+                    <code className="command-text">
+                      <CommandText text={entry.preview} />
+                    </code>
+                    <div className="gallery-card-foot">
+                      <span>
+                        {entry.category}, {entry.calls === null ? '1 image job' : `≤ ${formatCalls(entry.calls)}`}
+                      </span>
+                      <button className="tb-btn outlined" onClick={() => load(entry.workflow)}>
+                        Load
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <MyTemplates onLoad={(workflow) => load(() => workflow)} />
+        )}
+      </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// TemplateRow sub-component
-// ---------------------------------------------------------------------------
+function MyTemplates({ onLoad }: { onLoad: (workflow: WorkflowData) => void }) {
+  const [templates, setTemplates] = useState(readTemplates);
+  const [name, setName] = useState('');
+  const nodes = useFlareWorkflowStore((state) => state.nodes);
+  const edges = useFlareWorkflowStore((state) => state.edges);
 
-interface TemplateRowProps {
-  name: string;
-  date?: string;
-  isPreset?: boolean;
-  onLoad: () => void;
-  onDelete?: () => void;
-}
+  const store = (updated: StoredTemplate[]) => {
+    writeTemplates(updated);
+    setTemplates(updated);
+  };
 
-function TemplateRow({ name, date, isPreset, onLoad, onDelete }: TemplateRowProps) {
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    store([
+      ...readTemplates(),
+      {
+        id: `tpl-${Date.now()}`,
+        name: trimmed,
+        savedAt: new Date().toISOString(),
+        workflow: {
+          version: '1.0.0',
+          nodes: stripRuntimeState(nodes),
+          edges,
+          metadata: { name: trimmed, updatedAt: new Date().toISOString() },
+        },
+      },
+    ]);
+    setName('');
+  };
+
+  const formatDate = (iso: string) =>
+    iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+
   return (
-    <div className="flex items-center gap-2 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800 border-b border-gray-50 dark:border-gray-800 last:border-0 group">
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5">
-          <span className="text-sm text-gray-800 dark:text-gray-100 truncate font-medium">{name}</span>
-          {isPreset && (
-            <span className="text-xs bg-indigo-100 text-indigo-600 px-1.5 py-0.5 rounded font-medium flex-shrink-0">
-              Preset
-            </span>
-          )}
-        </div>
-        {date && <span className="text-xs text-gray-400">{date}</span>}
-      </div>
-      <button
-        onClick={onLoad}
-        className="px-2.5 py-1 bg-green-500 text-white text-xs rounded hover:bg-green-600 transition-colors font-medium flex-shrink-0"
-      >
-        Load
-      </button>
-      {onDelete && (
-        <button
-          onClick={onDelete}
-          className="p-1 text-gray-300 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0"
-          title="Delete template"
-        >
-          <FiTrash2 size={13} />
+    <div className="my-templates">
+      <form onSubmit={save}>
+        <input
+          autoFocus
+          type="text"
+          className="param-input"
+          aria-label="Template name"
+          placeholder="Name the current workflow..."
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button type="submit" className="tb-btn primary" disabled={!name.trim()}>
+          Save current
         </button>
+      </form>
+      {templates.length === 0 ? (
+        <p className="gallery-empty">Nothing saved yet. Templates are kept in this browser.</p>
+      ) : (
+        <ul>
+          {templates.map((template) => (
+            <li key={template.id}>
+              <span>
+                <strong>{template.name}</strong> <small>{formatDate(template.savedAt)}</small>
+              </span>
+              <button className="tb-btn outlined" onClick={() => onLoad(template.workflow)}>
+                Load
+              </button>
+              <button
+                className="tb-btn icon"
+                title="Delete template"
+                aria-label={`Delete template ${template.name}`}
+                onClick={() => store(readTemplates().filter((t) => t.id !== template.id))}
+              >
+                <FiTrash2 />
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

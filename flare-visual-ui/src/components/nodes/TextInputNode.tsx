@@ -1,11 +1,12 @@
 import { memo } from 'react';
-import { Handle, Position } from 'reactflow';
 import type { NodeProps } from 'reactflow';
 import type { TextInputNodeData } from '../../types/nodes';
 import { FiEdit3, FiX } from 'react-icons/fi';
 import { useFlareWorkflowStore } from '../../store/flareWorkflowStore';
-import { useHandleContextMenu } from '../../contexts/HandleContextMenuContext';
+import { FlareHandle } from './FlareHandle';
+import { NotConnected } from './NotConnected';
 import { logger } from '../../utils/logger';
+import { CommandSettings } from './CommandSettings';
 import '../../styles/nodes.css';
 
 // Prevent drag from blocking input interactions
@@ -14,7 +15,11 @@ const stopPropagation = (e: React.MouseEvent) => e.stopPropagation();
 export const TextInputNode = memo(function TextInputNode({ data, id, selected }: NodeProps<TextInputNodeData>) {
   const updateNode = useFlareWorkflowStore((state) => state.updateNode);
   const removeNode = useFlareWorkflowStore((state) => state.removeNode);
-  const { openHandleContextMenu } = useHandleContextMenu();
+  // A prompt that only describes an image has no command to set up.
+  const imageOnly = useFlareWorkflowStore((state) => {
+    const targets = state.edges.filter((e) => e.source === id).map((e) => state.nodes.find((n) => n.id === e.target));
+    return targets.length > 0 && targets.every((n) => n?.type === 'imageGeneration');
+  });
 
   logger.debug(`TextInputNode rendering - id: ${id}, selected: ${selected}`, data);
 
@@ -30,10 +35,11 @@ export const TextInputNode = memo(function TextInputNode({ data, id, selected }:
 
       <div className="node-header">
         <FiEdit3 className="node-icon" />
-        <span className="node-title">Text Input</span>
+        <span className="node-title">Prompt</span>
       </div>
 
       <div className="node-content">
+        <NotConnected id={id} />
         <textarea
           className="text-input-field nodrag nowheel"
           value={data.text || ''}
@@ -41,24 +47,16 @@ export const TextInputNode = memo(function TextInputNode({ data, id, selected }:
           onMouseDown={stopPropagation}
           placeholder={data.placeholder || 'Enter your prompt here...'}
           rows={4}
+          aria-label="Prompt"
         />
+        {!imageOnly && <CommandSettings id={id} data={data} />}
       </div>
 
       {data.error && (
         <div className="node-error selectable nodrag nowheel">{data.error}</div>
       )}
 
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="output"
-        className="node-handle"
-        onContextMenu={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          openHandleContextMenu(id, 'output', 'source', { x: e.clientX, y: e.clientY });
-        }}
-      />
+      <FlareHandle nodeId={id} id="output" type="source" label="Connect this prompt" />
     </div>
   );
 });

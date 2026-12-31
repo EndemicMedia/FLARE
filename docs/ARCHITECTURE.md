@@ -13,11 +13,12 @@ The deployed product is the static site. There is no FLARE backend in production
 
 ## Command flow
 
-parse (one flat command) → query the models in parallel → apply post-processing in order → result.
+parse (one flat command) → check the call budget → query the models → apply post-processing in order → result with status, diagnostics, trace and usage.
 
 - A failed model is skipped; if all fail, the first failure's `code` is reported.
 - Several answers with no reducing operation are combined as with `comb`.
 - Nested commands are rejected (roadmap).
+- At most 20 calls per command, 4 in flight (see [LANGUAGE.md](LANGUAGE.md)).
 
 ## Model access
 
@@ -28,10 +29,17 @@ All calls go to the public API of `https://llm.endemicmedia.com`: chat completio
 - Node: `RELAY_API_KEY`, required by the backend.
 - Errors are `FlareApiError` with a `code`; branch on that, not on the message.
 - Retried: network failures, rate limits, 502/504 (except upstream 4xx and auth failures). Starting a media job is retried only after a rate limit.
+- The engine streams every chat call. The relay's gateway answers 502 when a request has sent nothing for about 30 s; a stream carries keep-alives. A stream that breaks (dropped connection, `upstream_5xx`, `timeout`, `node_busy`) is asked again, and only a complete answer is used. A stream silent for 120 s is a `timeout`.
 
 ## Backend
 
-`createApp(context)` builds the Express app around a `FlareContext`, so tests run it in process with a mock `HttpClient`. It listens on loopback by default because every request spends the server's key.
+`createApp(context, config)` builds the Express app around a `FlareContext`, so tests run it in process with a mock `HttpClient`. `startServer` listens (loopback by default, because every request spends the server's key) and handles SIGTERM/SIGINT.
+
+- Shared per app (`createServices`): one relay client, whose model lists are cached for five minutes and fetched once for requests arriving together; a server-wide call limiter (64); the shutdown signal.
+- Per request: an abort signal (caller gone, deadline or shutdown) that reaches every relay call and cancels media jobs; a limiter (4) nested in the server-wide one.
+- Ceilings, all set by environment variables (see the README): body 100 KB, 20 commands per document, 20 calls per command, 60 per request. They are checked before the first relay call.
+- `/process-text` plans all commands (`planDocument`), runs them in parallel and replaces them by position.
+- `describeError` is the single mapping from errors to status and JSON body.
 
 ## Tests
 

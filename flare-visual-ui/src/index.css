@@ -1,149 +1,112 @@
-/* ===== Theme CSS Variables ===== */
+/*
+ * Design tokens and base styles.
+ * One colour per kind of thing, used by a node, by its Add button and by its
+ * words in the command text: the graph and the sentence share a key.
+ */
 :root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+  --font-ui: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-code: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 14px;
+
+  --canvas: #f2f3f7;
+  --surface: #ffffff;
+  --surface-2: #f6f7fa;
+  --surface-3: #eceef4;
+  --line: #dde0ea;
+  --line-strong: #848ca6;
+  --ink: #171a2b;
+  --ink-2: #3f455d;
+  --ink-3: #5a6178;
+
+  --flare: #c2255c;
+  --flare-hover: #a21a4a;
+  --on-flare: #ffffff;
+  --focus: #2159b5;
+
+  --k-prompt: #2159b5;
+  --k-model: #6a46d1;
+  --k-op: #c2255c;
+  --k-out: #0b6e56;
+  --k-image: #8f5008;
+  --k-param: #525a72;
+
+  --ok: #0b6e56;
+  --warn: #855600;
+  --danger: #b42318;
+  --on-danger: #ffffff;
+
+  --shadow-node: 0 1px 2px rgb(23 26 43 / 0.06), 0 10px 28px -18px rgb(23 26 43 / 0.35);
+  --shadow-pop: 0 4px 12px rgb(23 26 43 / 0.1), 0 24px 56px -20px rgb(23 26 43 / 0.35);
+
+  color-scheme: light;
+  color: var(--ink);
+  background: var(--canvas);
+  font-family: var(--font-ui);
+  font-size: 14px;
   line-height: 1.5;
-  font-weight: 400;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  /* Light Theme (default) */
-  --bg-primary: #ffffff;
-  --bg-secondary: #f8f9fa;
-  --bg-tertiary: #e9ecef;
-  --bg-canvas: #f5f5f5;
-
-  --text-primary: #212529;
-  --text-secondary: #495057;
-  --text-muted: #6c757d;
-  --text-inverse: #ffffff;
-
-  --border-color: #dee2e6;
-  --border-light: #e9ecef;
-
-  --accent-primary: #3498db;
-  --accent-success: #2ecc71;
-  --accent-warning: #f39c12;
-  --accent-danger: #e74c3c;
-  --accent-info: #1971c2;
-
-  --node-bg: #ffffff;
-  --node-header-bg: #f8f9fa;
-  --node-shadow: rgba(0, 0, 0, 0.1);
-
-  --node-error-bg: #fff0f0;
-  --node-error-text: #cc3333;
-  --node-warning-bg: #fff3cd;
-  --node-warning-text: #856404;
-  --node-info-bg: #e7f5ff;
-  --node-info-text: #1971c2;
-
-  --toolbar-bg: #ffffff;
-  --header-bg: #ffffff;
-
-  color-scheme: light;
-  color: var(--text-primary);
-  background-color: var(--bg-primary);
 }
 
-/* Dark Theme */
-[data-theme="dark"],
+[data-theme='dark'],
 .dark {
-  --bg-primary: #1a1a2e;
-  --bg-secondary: #16213e;
-  --bg-tertiary: #0f3460;
-  --bg-canvas: #0d1117;
+  --canvas: #101118;
+  --surface: #1a1c27;
+  --surface-2: #20232f;
+  --surface-3: #2a2e3d;
+  --line: #31364a;
+  --line-strong: #6b7391;
+  --ink: #eceef6;
+  --ink-2: #c6cada;
+  --ink-3: #a0a6be;
 
-  --text-primary: #e6e6e6;
-  --text-secondary: #b3b3b3;
-  --text-muted: #808080;
-  --text-inverse: #1a1a2e;
+  --flare: #ff85ac;
+  --flare-hover: #ffa3c1;
+  --on-flare: #2b0513;
+  --focus: #8ab4ff;
 
-  --border-color: #30363d;
-  --border-light: #21262d;
+  --k-prompt: #8ab4ff;
+  --k-model: #baa6ff;
+  --k-op: #ff8fb1;
+  --k-out: #5fd6b0;
+  --k-image: #f2b85c;
+  --k-param: #b3bacf;
 
-  --accent-primary: #58a6ff;
-  --accent-success: #3fb950;
-  --accent-warning: #d29922;
-  --accent-danger: #f85149;
-  --accent-info: #79c0ff;
+  --ok: #5fd6b0;
+  --warn: #f2c56b;
+  --danger: #ff9a90;
+  --on-danger: #2a0704;
 
-  --node-bg: #21262d;
-  --node-header-bg: #161b22;
-  --node-shadow: rgba(0, 0, 0, 0.4);
-
-  --node-error-bg: #3d1c1c;
-  --node-error-text: #f87171;
-  --node-warning-bg: #3d2e00;
-  --node-warning-text: #fbbf24;
-  --node-info-bg: #0d2a45;
-  --node-info-text: #79c0ff;
-
-  --toolbar-bg: #161b22;
-  --header-bg: #161b22;
+  --shadow-node: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px -18px rgb(0 0 0 / 0.8);
+  --shadow-pop: 0 6px 16px rgb(0 0 0 / 0.45), 0 32px 64px -24px rgb(0 0 0 / 0.8);
 
   color-scheme: dark;
-  color: var(--text-primary);
-  background-color: var(--bg-primary);
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  overflow-x: hidden;
 }
 
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
-}
-
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: #1a1a1a;
-  cursor: pointer;
-  transition: border-color 0.25s;
-}
-
-button:hover {
-  border-color: #646cff;
-}
-
-button:focus,
-button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
-  }
-
-  a:hover {
-    color: #747bff;
-  }
-
-  button {
-    background-color: #f9f9f9;
-  }
-}
 /* The `output` node type would otherwise take React Flow's built-in output styling. */
 /* Two classes: reactflow's stylesheet is loaded after this one. */
 .react-flow__node.react-flow__node-output {
@@ -152,17 +115,5 @@ button:focus-visible {
   border: 0;
   background: none;
   font-size: inherit;
-  text-align: left;
-}
-
-.operation-chip {
-  color: var(--text-primary);
-}
-
-/* Context menu items are buttons. */
-button.context-menu-item {
-  width: 100%;
-  background: transparent;
-  color: inherit;
   text-align: left;
 }

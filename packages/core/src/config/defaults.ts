@@ -22,15 +22,24 @@ export const modelDefaults = {
   temperature: 0.7,
 } as const;
 
+/** Limits of one run, unless the caller sets others. */
+export const runDefaults = {
+  maxCalls: 20,
+  concurrency: 4,
+} as const;
+
 export const postProcessingConfig = {
   voting: {
-    prompt: `From the following responses, select and return only the text of the best response, without any commentary or explanation of your choice.\n\nResponses:\n`,
+    prompt: `You are judging answers. Reply with only the number of the best response, for example: 2. Do not copy the response and do not add anything else.\n\n`,
     temperature: 0.3,
   },
   summarization: {
     prompt: `Please provide a concise summary that combines and consolidates the following responses into a single, coherent response:\n\n`,
     temperature: 0.5,
   },
+  difference: { temperature: 0.5 },
+  expansion: { temperature: 0.7 },
+  filter: { minLength: 20, maxSimilarity: 0.9 },
   combination: {
     separator: '\n\n---\n\n',
     header: 'Combined responses from multiple models:',

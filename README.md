@@ -42,46 +42,53 @@ The key is stored **only in your browser** (localStorage key `flareRelayKey`). V
 
 ## 🎯 FLARE Command Syntax
 
-FLARE uses an intuitive curly-brace syntax to define AI orchestration commands:
+FLARE uses an intuitive curly-brace syntax to define AI orchestration commands. The full grammar, operators, limits and error codes are in [docs/LANGUAGE.md](docs/LANGUAGE.md) (version 2.0).
 
 ```javascript
-{ flare model:model_name temp:temperature post_processing `your prompt here` }
+{ flare model:a,b temp:0.5 max:600 system:`...` strict vote:judge `your prompt here` }
 ```
+
+Only the prompt is required.
 
 ### 📝 Basic Examples
 
 ```javascript
-// Single model query
-{ flare model:auto `Explain quantum computing` }
+// The smallest command: model defaults to auto
+{ flare `Explain quantum computing` }
 
-// Multiple models with voting
-{ flare model:auto:fast,auto:large vote `What is the best programming language?` }
+// Two models answer, a third picks one answer, returned unchanged
+{ flare model:auto:fast,auto:large max:600 vote:auto:thinking `Which sort suits nearly sorted data?` }
 
-// Temperature control (0.0 = deterministic, 1.0+ = creative)
-{ flare model:auto temp:0.1 `Count from 1 to 5` }
-{ flare model:auto temp:0.9 `Write a creative story opening` }
+// A system prompt, and an error instead of a silent fallback if the summary fails
+{ flare model:auto,auto system:`Answer in German.` sum strict `Explain CRDTs` }
 ```
 
 ### 🧠 Post-Processing Commands
 
-| Command | Description | Example |
-|---------|-------------|---------|
-| `sum` | Summarize multiple responses | `{ flare model:auto:fast,auto:large sum `Explain AI` }` |
-| `vote` | Select the best response | `{ flare model:auto:fast,auto:large vote `Rate JavaScript 1-10` }` |
-| `comb` | Combine all responses | `{ flare model:auto:fast,auto:large comb `List AI benefits` }` |
-| `diff` | Compare responses | `{ flare model:auto:fast,auto:large diff `React vs Vue` }` |
-| `exp` | Expand responses | `{ flare model:auto exp `Explain machine learning` }` |
-| `filter` | Filter quality responses | `{ flare model:auto:fast,auto:large filter `Pros and cons` }` |
+| Command | Description |
+|---------|-------------|
+| `sum` | A model writes one summary of the answers |
+| `vote` | A judge names the best answer, which is returned verbatim |
+| `comb` | Join the answers |
+| `diff` | A model describes how the answers differ |
+| `exp` | A model expands the first answer |
+| `filter` | Drop answers under 20 characters and near-duplicates (not a quality judge) |
+
+Operations run in the order written and are not deduplicated. `sum`, `vote`, `diff` and `exp` can name their own model (`sum:auto:large`); otherwise they use the first model that answered. Several answers that no operation reduced are combined as with `comb`.
 
 ### 🎛️ Parameters
 
-- **`model`**: Specify one or more models (see below)
-- **`temp`**: Control randomness (0.0-2.0, default: 1.0)
-- **Post-processing**: `sum`, `vote`, `comb`, `diff`, `exp`, `filter`, applied in the order written. A post-processing step can name its own model (e.g. `sum:auto:large`); otherwise it uses the first model in `model:`. Several answers with no operation that reduces them are combined as with `comb`.
+- **`model`**: one or more model ids, separated by commas (default `auto`; a repeated id is asked again)
+- **`temp`**: 0 to 2 (1 is sent when omitted)
+- **`max`**: most tokens of an answer (`max_tokens`)
+- **`system`**: system prompt, as a backtick string
+- **`strict`**: a failed operation is an error instead of a fallback
 
-Unknown parameters are errors. Inside a prompt, write `` \` `` for a backtick, `\\` for a backslash and `\{` for a brace.
+Unknown parameters are errors. Inside a prompt, write `` \` `` for a backtick, `\\` for a backslash and `\{` for a brace. `{$name}` is reserved for a later version.
 
-> **Note:** nested FLARE commands (a command inside another command's prompt) are not supported — this is part of the recursion roadmap.
+A command may make at most 20 model calls, with at most 4 in flight.
+
+> **Note:** nested FLARE commands (a command inside another command's prompt) and variables are not supported — these are part of the roadmap.
 
 ### 🤖 Models
 
@@ -160,20 +167,38 @@ curl -X POST http://localhost:8080/process-flare \
 | `RELAY_BASE_URL` | Relay address | `https://llm.endemicmedia.com` |
 | `PORT` / `HOST` | Listen address | `8080` / `127.0.0.1` |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated browser origins | `http://localhost:5173` |
+| `MAX_CALLS_PER_COMMAND` | Model calls one command may make | `20` |
+| `MAX_CALLS_PER_REQUEST` | Model calls one request may make (all commands of a text) | `60` |
+| `MAX_COMMANDS_PER_DOCUMENT` | Commands in one `/process-text` body | `20` |
+| `CONCURRENCY` | Model calls in flight for one request | `4` |
+| `MAX_RELAY_CONCURRENCY` | Model calls in flight for the whole server | `64` |
+| `REQUEST_TIMEOUT_MS` | Deadline of `/process-flare` and `/process-text` | `300000` |
+| `IMAGE_TIMEOUT_MS` | Deadline of `/generate-image` | `900000` |
+| `SHUTDOWN_GRACE_MS` | How long requests may finish after SIGTERM | `10000` |
 
-Rate limits and gateway errors are retried with backoff; the relay itself handles fallback between providers.
+Request bodies are limited to 100 KB. Rate limits and gateway errors are retried with backoff; the relay itself handles fallback between providers. On SIGTERM or SIGINT the server takes no new requests, lets running ones finish, then aborts them. A key that is restricted to web origins cannot be used by the backend, which sends no `Origin`.
 
 ### REST API endpoints
 
-```bash
-POST /process-flare    # Process a single FLARE command: {"command": "{ flare ... }"}
-POST /process-text     # Process a document with embedded FLARE commands: {"text": "..."}
-POST /parse-flare      # Parse a command without running it
-POST /generate-image   # Image generation (relay media job; seconds with the default model, minutes with auto)
-GET  /health           # Health check / diagnostics
-```
+| Endpoint | Body | Answer |
+|----------|------|--------|
+| `POST /process-flare` | `command` or `spec`, `options`, `stream` | `result`, `status`, `diagnostics`, `trace`, `usage`, `modelResponses`, `operations` |
+| `POST /process-text` | `text`, `options` | `processedText`, `commands` (one report each), `status`, `usage` |
+| `POST /parse-flare` | `command` or `spec` | `parsed`, `spec`, `printed`, `estimate`, `ast` (positions) |
+| `POST /estimate` | `command`, `spec` or `text`, `options` | call estimate and whether the limits allow it |
+| `POST /generate-image` | `prompt`, `model`, `width`, `height`, `seed`, `count`, `options` | image URL(s); seconds with the default model, minutes with `auto` |
+| `GET /models` | | text models of the relay, aliases first |
+| `GET /media-models` | `?modality=image` optional | image and audio models |
+| `GET /examples` | | example commands |
+| `GET /api/info` | | description and the limits in force |
+| `GET /health` | | diagnostics |
 
-`/process-text` enables document processing: FLARE commands embedded in natural text are executed and seamlessly replaced with the AI-generated content, producing a coherent final document.
+- `options` is `{ maxCalls, maxTotalCalls, concurrency, timeoutMs }`. A request can lower a server limit, never raise it.
+- `spec` is the command as data: `{ prompt, model, temp, maxTokens, system, strict, operations: [{ name, model }] }`.
+- `"stream": true` answers as server-sent events: `run-start`, `model-start`, `model-end`, `operation-start`, `operation-end`, `retry` (a call waits before it is sent again), then `result` or `error`.
+- Errors are JSON: `{ "success": false, "error": "...", "code": "..." }`. Parse errors add `start`, `end`, `line`, `column`. Status 400 is a request that cannot run (nothing was sent), 429 a relay rate limit, 502/503 a relay failure, 504 a timeout.
+
+`/process-text` runs the commands of a document in parallel and puts each result in place of its command, in the order of the text. Commands that are invalid or over the call budget stay in the text; commands that fail while running are replaced by an error note. A text with too many commands or calls is refused before anything is sent.
 
 Example client (any language works the same way):
 
@@ -181,9 +206,9 @@ Example client (any language works the same way):
 const response = await fetch('http://localhost:8080/process-flare', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ command: "{ flare model:auto vote `Best web framework?` }" })
+    body: JSON.stringify({ command: "{ flare model:auto,auto:large vote `Best web framework?` }" })
 });
-const result = await response.json();
+const { result, status, usage } = await response.json();
 ```
 
 ### Tests

@@ -38,7 +38,7 @@ test('runs exactly the command shown: two models and a vote, keyless', async ({ 
   relay.handler = (call) => {
     if (call.path !== '/v1/chat/completions') return undefined;
     const content: string = call.body.messages[0].content;
-    return content.startsWith('From the following responses') ? answer('The winner') : undefined;
+    return content.startsWith('You are judging') ? answer('2') : undefined;
   };
   await open(page, voteGraph(prompt));
   await page.getByRole('button', { name: /Show Syntax/ }).click();
@@ -47,7 +47,8 @@ test('runs exactly the command shown: two models and a vote, keyless', async ({ 
   );
 
   await run(page);
-  await expect(node(page, 'out')).toContainText('The winner');
+  // The chosen answer itself, not the judge's words.
+  await expect(node(page, 'out').locator('.output-text')).toHaveText('Answer from glm-5.3');
   await expect(page.getByRole('status')).toContainText('Done');
   await expect(node(page, 'a')).toContainText('Answer from auto:fast');
   await expect(node(page, 'b')).toContainText('Answer from glm-5.3');
@@ -61,10 +62,12 @@ test('runs exactly the command shown: two models and a vote, keyless', async ({ 
     expect(chat.headers.authorization).toBeUndefined();
   }
   const user = (content: string) => [{ role: 'user', content }];
+  // Streamed, so that a slow model is not cut off by the relay's gateway.
+  const streamed = { stream: true, stream_options: { include_usage: true } };
   expect(chats.slice(0, 2).map((c) => c.body)).toEqual(
     expect.arrayContaining([
-      { model: 'auto:fast', temperature: 0.3, messages: user(prompt) },
-      { model: 'glm-5.3', temperature: 0.3, messages: user(prompt) },
+      { model: 'auto:fast', temperature: 0.3, messages: user(prompt), ...streamed },
+      { model: 'glm-5.3', temperature: 0.3, messages: user(prompt), ...streamed },
     ])
   );
   expect(chats[2].body.model).toBe('auto:fast');
@@ -80,9 +83,9 @@ test('an edit in the syntax pane is what runs next', async ({ page, relay }) => 
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(syntax).toHaveValue('{ flare model:glm-5.3 temp:0.2 `Edited` }');
   await run(page);
-  await expect(page.locator('.output-text')).toHaveText('Answer from glm-5.3');
+  await expect(page.locator('.output-markdown')).toHaveText('Answer from glm-5.3');
   expect(relay.chats().map((c) => c.body)).toEqual([
-    { model: 'glm-5.3', temperature: 0.2, messages: [{ role: 'user', content: 'Edited' }] },
+    { model: 'glm-5.3', temperature: 0.2, messages: [{ role: 'user', content: 'Edited' }], stream: true, stream_options: { include_usage: true } },
   ]);
 });
 
@@ -138,7 +141,7 @@ test('keeps the answers of the models that worked', async ({ page, relay }) => {
 test('an empty prompt is an error and sends nothing', async ({ page, relay }) => {
   await open(page, simpleGraph(''));
   await run(page);
-  await expect(page.getByRole('alert')).toContainText('Text Input is empty');
+  await expect(page.getByRole('alert')).toContainText('The Prompt is empty');
   expect(relay.chats()).toHaveLength(0);
   await page.getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -159,3 +162,17 @@ for (const how of ['the Cancel button', 'Escape'] as const) {
     expect(relay.chats()).toHaveLength(1);
   });
 }
+
+test('reads an answer that arrives as a stream with keep-alives', async ({ page }) => {
+  const chunk = (content: string) => `data: ${JSON.stringify({ model: 'slow-model', choices: [{ delta: { content } }] })}\n\n`;
+  await page.route(`${RELAY}/v1/chat/completions`, (route) =>
+    route.fulfill({
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
+      contentType: 'text/event-stream',
+      body: `: keep-alive\n\n${chunk('Streamed ')}${chunk('answer')}data: [DONE]\n\n`,
+    })
+  );
+  await open(page, simpleGraph());
+  await run(page);
+  await expect(page.locator('.output-text')).toHaveText('Streamed answer');
+});

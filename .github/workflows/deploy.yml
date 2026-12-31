@@ -57,16 +57,16 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: |
+            package-lock.json
             packages/core/package-lock.json
             flare-visual-ui/package-lock.json
 
-      - name: Install core package dependencies
+      # The contract test runs the backend next to the editor. postinstall also installs packages/core.
+      - name: Install backend and core dependencies
         run: npm ci
-        working-directory: packages/core
 
       - name: Build @flare/core
-        run: npm run build
-        working-directory: packages/core
+        run: npm run build:core
 
       - name: Install UI dependencies
         run: npm ci

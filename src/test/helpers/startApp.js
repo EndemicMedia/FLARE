@@ -6,9 +6,9 @@ import { createApp } from '../../server/createApp.js';
 import { serverConfig } from '../../server/globals.js';
 import { createMockContext } from './createMockContext.js';
 
-export async function startApp(reply, get) {
+export async function startApp(reply, get, config = {}) {
   const { context, calls } = createMockContext(reply, get);
-  const app = createApp(context, { ...serverConfig, imageWait: { intervalMs: 1 } });
+  const app = createApp(context, { ...serverConfig, imageWait: { intervalMs: 1 }, ...config });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -17,5 +17,9 @@ export async function startApp(reply, get) {
     validateStatus: () => true,
     proxy: false
   });
-  return { http, calls, close: () => new Promise((resolve) => server.close(resolve)) };
+  const close = () => new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  });
+  return { app, server, http, calls, close };
 }

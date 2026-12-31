@@ -1,0 +1,541 @@
+{
+  "version": "2.0",
+  "valid": [
+    {
+      "name": "prompt only",
+      "source": "{ flare `Explain CRDTs in two sentences` }",
+      "spec": {
+        "model": [
+          "auto"
+        ],
+        "strict": false,
+        "operations": [],
+        "prompt": "Explain CRDTs in two sentences"
+      },
+      "calls": 1
+    },
+    {
+      "name": "every parameter",
+      "source": "{ flare model:auto:fast,auto:large max:600 system:`Answer in German.` vote:auto:thinking `Which sort suits nearly sorted data?` }",
+      "spec": {
+        "model": [
+          "auto:fast",
+          "auto:large"
+        ],
+        "maxTokens": 600,
+        "system": "Answer in German.",
+        "strict": false,
+        "operations": [
+          {
+            "name": "vote",
+            "model": "auto:thinking"
+          }
+        ],
+        "prompt": "Which sort suits nearly sorted data?"
+      },
+      "calls": 3
+    },
+    {
+      "name": "strict vote over repeated models",
+      "source": "{ flare model:auto,auto,auto vote strict `Is 1001 prime? Yes or no, then one line why.` }",
+      "spec": {
+        "model": [
+          "auto",
+          "auto",
+          "auto"
+        ],
+        "strict": true,
+        "operations": [
+          {
+            "name": "vote"
+          }
+        ],
+        "prompt": "Is 1001 prime? Yes or no, then one line why."
+      },
+      "calls": 4
+    },
+    {
+      "name": "no spaces inside braces",
+      "source": "{flare model:a temp:0.5 sum`x`}",
+      "spec": {
+        "model": [
+          "a"
+        ],
+        "temp": 0.5,
+        "strict": false,
+        "operations": [
+          {
+            "name": "sum"
+          }
+        ],
+        "prompt": "x"
+      },
+      "calls": 1
+    },
+    {
+      "name": "multi-line with surrounding space",
+      "source": "\n  {\n flare\n model:a\n `\n line one\n line two\n ` }\n",
+      "spec": {
+        "model": [
+          "a"
+        ],
+        "strict": false,
+        "operations": [],
+        "prompt": "line one\n line two"
+      },
+      "calls": 1
+    },
+    {
+      "name": "temperature alias at the bounds",
+      "source": "{ flare temperature:2 `x` }",
+      "spec": {
+        "model": [
+          "auto"
+        ],
+        "temp": 2,
+        "strict": false,
+        "operations": [],
+        "prompt": "x"
+      },
+      "calls": 1
+    },
+    {
+      "name": "temperature zero",
+      "source": "{ flare temp:0 `x` }",
+      "spec": {
+        "model": [
+          "auto"
+        ],
+        "temp": 0,
+        "strict": false,
+        "operations": [],
+        "prompt": "x"
+      },
+      "calls": 1
+    },
+    {
+      "name": "model ids with slashes and at signs",
+      "source": "{ flare model:workers-ai/@cf/meta/llama,glm-5.3@synthetic `x` }",
+      "spec": {
+        "model": [
+          "workers-ai/@cf/meta/llama",
+          "glm-5.3@synthetic"
+        ],
+        "strict": false,
+        "operations": [],
+        "prompt": "x"
+      },
+      "calls": 2
+    },
+    {
+      "name": "operations kept in order, repeats too",
+      "source": "{ flare model:a,b filter vote:x vote:y vote exp exp `x` }",
+      "spec": {
+        "model": [
+          "a",
+          "b"
+        ],
+        "strict": false,
+        "operations": [
+          {
+            "name": "filter"
+          },
+          {
+            "name": "vote",
+            "model": "x"
+          },
+          {
+            "name": "vote",
+            "model": "y"
+          },
+          {
+            "name": "vote"
+          },
+          {
+            "name": "exp"
+          },
+          {
+            "name": "exp"
+          }
+        ],
+        "prompt": "x"
+      },
+      "calls": 5
+    },
+    {
+      "name": "escapes",
+      "source": "{ flare `a \\` b \\\\ c \\{ flare d \\{$e} \\n` }",
+      "spec": {
+        "model": [
+          "auto"
+        ],
+        "strict": false,
+        "operations": [],
+        "prompt": "a ` b \\ c { flare d {$e} \\n"
+      },
+      "calls": 1
+    },
+    {
+      "name": "braces that are not references",
+      "source": "{ flare `{\"$ref\": 1} ${name} {name} {{$}} $x` }",
+      "spec": {
+        "model": [
+          "auto"
+        ],
+        "strict": false,
+        "operations": [],
+        "prompt": "{\"$ref\": 1} ${name} {name} {{$}} $x"
+      },
+      "calls": 1
+    },
+    {
+      "name": "escapes in system",
+      "source": "{ flare system:` say \\`hi\\` ` `x` }",
+      "spec": {
+        "model": [
+          "auto"
+        ],
+        "system": "say `hi`",
+        "strict": false,
+        "operations": [],
+        "prompt": "x"
+      },
+      "calls": 1
+    },
+    {
+      "name": "braces and colons in system",
+      "source": "{ flare system:`Reply as {\"a\": 1}` `x` }",
+      "spec": {
+        "model": [
+          "auto"
+        ],
+        "system": "Reply as {\"a\": 1}",
+        "strict": false,
+        "operations": [],
+        "prompt": "x"
+      },
+      "calls": 1
+    },
+    {
+      "name": "unicode prompt",
+      "source": "{ flare `Überblick über 量子 🚀` }",
+      "spec": {
+        "model": [
+          "auto"
+        ],
+        "strict": false,
+        "operations": [],
+        "prompt": "Überblick über 量子 🚀"
+      },
+      "calls": 1
+    }
+  ],
+  "invalid": [
+    {
+      "name": "empty",
+      "source": "",
+      "code": "empty_input"
+    },
+    {
+      "name": "not a command",
+      "source": "hello",
+      "code": "syntax"
+    },
+    {
+      "name": "missing flare keyword",
+      "source": "{ model:a `x` }",
+      "code": "syntax"
+    },
+    {
+      "name": "no backticks",
+      "source": "{ flare model:a hello }",
+      "code": "missing_prompt"
+    },
+    {
+      "name": "no prompt",
+      "source": "{ flare model:a }",
+      "code": "missing_prompt"
+    },
+    {
+      "name": "unclosed prompt",
+      "source": "{ flare `x }",
+      "code": "unterminated_string"
+    },
+    {
+      "name": "unclosed brace",
+      "source": "{ flare `x`",
+      "code": "syntax"
+    },
+    {
+      "name": "text after",
+      "source": "{ flare `x` } more",
+      "code": "syntax"
+    },
+    {
+      "name": "two commands",
+      "source": "{ flare `x` } { flare `y` }",
+      "code": "syntax"
+    },
+    {
+      "name": "unescaped backtick",
+      "source": "{ flare `say `x` now` }",
+      "code": "syntax"
+    },
+    {
+      "name": "blank prompt",
+      "source": "{ flare `  ` }",
+      "code": "empty_prompt"
+    },
+    {
+      "name": "empty backticks",
+      "source": "{ flare `` }",
+      "code": "empty_prompt"
+    },
+    {
+      "name": "nested in prompt",
+      "source": "{ flare `outer { flare `inner` } tail` }",
+      "code": "nested_command"
+    },
+    {
+      "name": "nested opening text",
+      "source": "{ flare `What does { flare mean?` }",
+      "code": "nested_command"
+    },
+    {
+      "name": "nested in system",
+      "source": "{ flare system:`{ flare x` `y` }",
+      "code": "nested_command"
+    },
+    {
+      "name": "reference in prompt",
+      "source": "{ flare `use {$facts}` }",
+      "code": "reserved_reference"
+    },
+    {
+      "name": "reference in system",
+      "source": "{ flare system:`{$tone}` `x` }",
+      "code": "reserved_reference"
+    },
+    {
+      "name": "unknown keyword",
+      "source": "{ flare votee `x` }",
+      "code": "unknown_parameter"
+    },
+    {
+      "name": "unknown key",
+      "source": "{ flare seed:1 `x` }",
+      "code": "unknown_parameter"
+    },
+    {
+      "name": "space after comma",
+      "source": "{ flare model:a, b `x` }",
+      "code": "unknown_parameter"
+    },
+    {
+      "name": "duplicate model",
+      "source": "{ flare model:a model:b `x` }",
+      "code": "duplicate_parameter"
+    },
+    {
+      "name": "duplicate temperature",
+      "source": "{ flare temp:1 temperature:1 `x` }",
+      "code": "duplicate_parameter"
+    },
+    {
+      "name": "duplicate max",
+      "source": "{ flare max:1 max:2 `x` }",
+      "code": "duplicate_parameter"
+    },
+    {
+      "name": "duplicate system",
+      "source": "{ flare system:`a` system:`b` `x` }",
+      "code": "duplicate_parameter"
+    },
+    {
+      "name": "duplicate strict",
+      "source": "{ flare strict strict `x` }",
+      "code": "duplicate_parameter"
+    },
+    {
+      "name": "empty value",
+      "source": "{ flare vote: `x` }",
+      "code": "missing_value"
+    },
+    {
+      "name": "model without value",
+      "source": "{ flare model `x` }",
+      "code": "missing_value"
+    },
+    {
+      "name": "model value in backticks",
+      "source": "{ flare model:`x` }",
+      "code": "missing_value"
+    },
+    {
+      "name": "strict with a value",
+      "source": "{ flare strict:true `x` }",
+      "code": "unexpected_value"
+    },
+    {
+      "name": "system without backticks",
+      "source": "{ flare system:terse `x` }",
+      "code": "unexpected_value"
+    },
+    {
+      "name": "string for max",
+      "source": "{ flare max:`5` `x` }",
+      "code": "unexpected_value"
+    },
+    {
+      "name": "model for comb",
+      "source": "{ flare comb:a `x` }",
+      "code": "unexpected_value"
+    },
+    {
+      "name": "model for filter",
+      "source": "{ flare filter:a `x` }",
+      "code": "unexpected_value"
+    },
+    {
+      "name": "boolean model",
+      "source": "{ flare vote:true `x` }",
+      "code": "invalid_model"
+    },
+    {
+      "name": "no model ids",
+      "source": "{ flare model:, `x` }",
+      "code": "no_model"
+    },
+    {
+      "name": "hex temperature",
+      "source": "{ flare temp:0x1 `x` }",
+      "code": "invalid_temperature"
+    },
+    {
+      "name": "temperature too high",
+      "source": "{ flare temp:2.1 `x` }",
+      "code": "temperature_out_of_range"
+    },
+    {
+      "name": "negative temperature",
+      "source": "{ flare temp:-1 `x` }",
+      "code": "temperature_out_of_range"
+    },
+    {
+      "name": "zero max",
+      "source": "{ flare max:0 `x` }",
+      "code": "invalid_max_tokens"
+    },
+    {
+      "name": "fractional max",
+      "source": "{ flare max:1.5 `x` }",
+      "code": "invalid_max_tokens"
+    },
+    {
+      "name": "blank system",
+      "source": "{ flare system:` ` `x` }",
+      "code": "empty_system"
+    },
+    {
+      "name": "system and no prompt",
+      "source": "{ flare system:`x` }",
+      "code": "missing_prompt"
+    },
+    {"name": "whitespace only", "source": "   ", "code": "empty_input"},
+    {"name": "two models on an operation", "source": "{ flare model:a,b vote:x,y `q` }", "code": "invalid_model"},
+    {"name": "two ids on a bare operation", "source": "{ flare vote:a,b `q` }", "code": "invalid_model"},
+    {"name": "nested in an unclosed prompt", "source": "{ flare `{ flare `", "code": "nested_command"},
+    {"name": "nested between backticks", "source": "{ flare `a { flare `b` } c` }", "code": "nested_command"},
+    {"name": "nothing after the opening", "source": "{ flare ", "code": "missing_prompt"}
+  ],
+  "documents": [
+    {
+      "name": "two commands in prose",
+      "text": "A { flare `x` } B { flare model:a `y` }.",
+      "commands": [
+        "{ flare `x` }",
+        "{ flare model:a `y` }"
+      ]
+    },
+    {
+      "name": "backtick fence is skipped",
+      "text": "```\n{ flare `x` }\n```\n{ flare `x` }",
+      "commands": [
+        "{ flare `x` }"
+      ]
+    },
+    {
+      "name": "tilde fence with info is skipped",
+      "text": "  ~~~js\n{ flare `x` }\n  ~~~\n",
+      "commands": []
+    },
+    {
+      "name": "a longer fence holds a shorter one",
+      "text": "````\n```\n{ flare `x` }\n````\n{ flare `y` }",
+      "commands": [
+        "{ flare `y` }"
+      ]
+    },
+    {
+      "name": "an unclosed fence skips the rest",
+      "text": "{ flare `x` }\n```\n{ flare `x` }",
+      "commands": [
+        "{ flare `x` }"
+      ]
+    },
+    {
+      "name": "backticks in the info string make no fence",
+      "text": "``` `a`\n{ flare `x` }",
+      "commands": [
+        "{ flare `x` }"
+      ]
+    },
+    {
+      "name": "escaped opening is literal",
+      "text": "Write \\{ flare `x` } to run.",
+      "commands": []
+    },
+    {
+      "name": "escaped backslash is not an escape",
+      "text": "\\\\{ flare `x` }",
+      "commands": [
+        "{ flare `x` }"
+      ]
+    },
+    {
+      "name": "fence inside a prompt",
+      "text": "{ flare `one\n~~~\ntwo` } { flare `x` }",
+      "commands": [
+        "{ flare `one\n~~~\ntwo` }",
+        "{ flare `x` }"
+      ]
+    },
+    {
+      "name": "nested is reported whole",
+      "text": "a { flare `o { flare `i` } t` } b",
+      "commands": [
+        "{ flare `o { flare `i` } t` }"
+      ]
+    },
+    {
+      "name": "system string with braces",
+      "text": "{ flare system:`{\"a\":1}` `x` }",
+      "commands": [
+        "{ flare system:`{\"a\":1}` `x` }"
+      ]
+    },
+    {
+      "name": "bad parameters are still a command",
+      "text": "{ flare bogus `x` }",
+      "commands": [
+        "{ flare bogus `x` }"
+      ]
+    },
+    {
+      "name": "unfinished text is left alone",
+      "text": "{ flare model:a and { flare `y",
+      "commands": []
+    },
+    {"name": "an empty prompt is still a command", "text": "{ flare `` } { flare ` ` }", "commands": ["{ flare `` }", "{ flare ` ` }"]}
+  ]
+}

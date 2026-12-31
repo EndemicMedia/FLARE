@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fetchAvailableModels, fetchImageModels } from '../../../services/modelService';
+import { imageExtras } from '../../../services/modelService';
 import { mockHttp, failure } from './mockHttp';
 
 describe('model service', () => {
@@ -30,6 +31,27 @@ describe('model service', () => {
       'workers-ai/@cf/black-forest-labs/flux-1-schnell',
       'auto',
       'img',
+    ]);
+  });
+});
+
+describe('image model parameters', () => {
+  it('describes what a form can be built from, and leaves out what is set elsewhere', () => {
+    expect(
+      imageExtras({
+        prompt: { type: 'string' },
+        width: { type: 'integer' },
+        image: { type: 'string' },
+        mask_x: { type: 'integer' },
+        steps: {},
+        quality: { type: 'integer', min: 1, max: 100, default: 85 },
+        format: { values: ['png', 'webp'] },
+        unknown_thing: {},
+      })
+    ).toEqual([
+      { name: 'steps', type: 'integer' },
+      { name: 'quality', type: 'integer', min: 1, max: 100, default: 85 },
+      { name: 'format', type: 'string', options: ['png', 'webp'] },
     ]);
   });
 });

@@ -63,10 +63,19 @@ test('Save downloads the workflow and Load imports it again', async ({ page }) =
   await expect(page.locator('.flare-node')).toHaveCount(5);
 });
 
-test('loads a preset template', async ({ page }) => {
+test('saves the workflow as a template and loads it again', async ({ page }) => {
   await open(page);
-  await page.getByRole('button', { name: /Templates/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Workflow templates' });
-  await dialog.getByRole('button', { name: 'Load' }).first().click();
+  await page.getByRole('button', { name: 'Examples' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Examples and templates' });
+  await dialog.getByRole('tab', { name: 'My templates' }).click();
+  await dialog.getByLabel('Template name').fill('Mine');
+  await dialog.getByRole('button', { name: 'Save current' }).click();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Add output', exact: true }).click();
   await expect(page.locator('.flare-node')).toHaveCount(6);
+  await page.getByRole('button', { name: 'Examples' }).click();
+  await dialog.getByRole('tab', { name: 'My templates' }).click();
+  await dialog.getByRole('button', { name: 'Load' }).click();
+  await expect(page.locator('.flare-node')).toHaveCount(5);
 });

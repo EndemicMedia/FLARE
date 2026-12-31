@@ -5,7 +5,7 @@
 import type { FlareNode } from '../types/nodes';
 import type { FlareEdge } from '../types/edges';
 
-const RUNTIME_DATA = ['status', 'error', 'result', 'results', 'inputs', 'imageUrl', 'warning'];
+const RUNTIME_DATA = ['status', 'error', 'result', 'results', 'inputs', 'imageUrl', 'imageUrls', 'warning', 'report', 'details', 'ranCommand'];
 const NODE_TYPES = ['textInput', 'modelQuery', 'parameter', 'postProcessing', 'output', 'imageGeneration'];
 /** Node types of earlier versions that are no longer offered. */
 const REMOVED_TYPES = ['flareCommand'];
@@ -22,7 +22,8 @@ export function stripRuntimeState(nodes: FlareNode[]): FlareNode[] {
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-const optional = (value: unknown, type: 'string' | 'number') => value === undefined || value === null || typeof value === type;
+const isScalar = (value: unknown) => ['string', 'number', 'boolean'].includes(typeof value);
+const optional = (value: unknown, type: 'string' | 'number' | 'boolean') => value === undefined || value === null || typeof value === type;
 
 function checkNode(node: unknown): FlareNode {
   if (!isObject(node) || typeof node.id !== 'string' || typeof node.type !== 'string') {
@@ -41,6 +42,11 @@ function checkNode(node: unknown): FlareNode {
     optional(data.prompt, 'string') &&
     optional(data.content, 'string') &&
     optional(data.temperature, 'number') &&
+    optional(data.maxTokens, 'number') &&
+    optional(data.system, 'string') &&
+    optional(data.strict, 'boolean') &&
+    optional(data.count, 'number') &&
+    (data.params === undefined || (isObject(data.params) && Object.values(data.params).every(isScalar))) &&
     (data.models === undefined || (Array.isArray(data.models) && data.models.every((m) => typeof m === 'string'))) &&
     (type !== 'postProcessing' || OPERATIONS.includes(data.operation as string)) &&
     (type !== 'parameter' || typeof data.value === 'number') &&
@@ -65,8 +71,11 @@ function dropOldDefaultTemperature(nodes: FlareNode[]): FlareNode[] {
   });
 }
 
-/** Throws on a malformed graph. Nodes of removed types are dropped with their edges. */
-export function checkGraph(nodes: unknown[], edges: unknown[]): { nodes: FlareNode[]; edges: FlareEdge[] } {
+/** Throws on a malformed graph. Nodes of removed types are dropped with their edges, and said so. */
+export function checkGraph(
+  nodes: unknown[],
+  edges: unknown[]
+): { nodes: FlareNode[]; edges: FlareEdge[]; notice?: string } {
   const kept = nodes.filter((n) => !(isObject(n) && REMOVED_TYPES.includes(n.type as string))).map(checkNode);
   const all = new Set(nodes.map((n) => (isObject(n) ? n.id : undefined)));
   const ids = new Set(kept.map((n) => n.id));
@@ -76,5 +85,12 @@ export function checkGraph(nodes: unknown[], edges: unknown[]): { nodes: FlareNo
     }
     return ids.has(edge.source as string) && ids.has(edge.target as string);
   }) as FlareEdge[];
-  return { nodes: dropOldDefaultTemperature(kept), edges: checkedEdges };
+  const removed = nodes.length - kept.length;
+  const notice =
+    removed === 0
+      ? undefined
+      : removed === 1
+        ? 'A nested command node is no longer supported and was removed, with its connections.'
+        : `${removed} nested command nodes are no longer supported and were removed, with their connections.`;
+  return { nodes: dropOldDefaultTemperature(kept), edges: checkedEdges, ...(notice ? { notice } : {}) };
 }

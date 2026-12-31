@@ -1,130 +1,254 @@
 /**
- * Parse a FLARE command string into a structured object.
+ * Parse one FLARE command. See docs/LANGUAGE.md.
  *
  * Example: { flare model:auto,auto:fast temp:0.8 vote `Explain quantum computing` }
  */
-import type { ParsedFlareCommand, PostProcessingCommand } from '../types/index.js';
-import { patterns, defaults, postProcessingCommands, validation } from './patterns.js';
-import { unescapeFlarePrompt } from './escape.js';
-import { closingBrace } from './braces.js';
+import type {
+  FlareAst,
+  FlareParamNode,
+  OperationSpec,
+  ParsedFlareCommand,
+  PostProcessingCommand,
+} from '../types/index.js';
+import { patterns, defaults, modelOperations, postProcessingCommands, validation } from './patterns.js';
+import { FlareParseError, type FlareParseErrorCode } from './errors.js';
+import { scanCommand, type RawParam, type RawString } from './scanner.js';
+import { matchingBraces } from './braces.js';
 
 const SYNTAX_ERROR = 'Invalid FLARE command syntax. Expected: { flare model:name temp:0.8 vote `prompt` }';
 const NESTED_ERROR = 'Nested FLARE commands are not supported';
-const NO_MODEL_ERROR = 'At least one model must be specified in FLARE command';
 /** Plain decimal notation: no hex, exponent or Infinity. */
 const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
+/** Tried at each `{` inside a string. */
+const NESTED_AT = /\{\s*flare\s/y;
+const REFERENCE_AT = new RegExp(patterns.reference.source, 'y');
+const PARAMETERS = new Set(['model', 'temp', 'temperature', 'max', 'system']);
 
-export function parseFlareCommand(commandString: string): ParsedFlareCommand {
-  if (!commandString || typeof commandString !== 'string') {
-    throw new Error('Invalid FLARE command: must be a non-empty string');
-  }
-
-  const match = commandString.match(patterns.flareCommand);
-  if (!match) {
-    // A second command opening means someone tried to nest (or pass two).
-    const openings = commandString.split(patterns.flareStart).length - 1;
-    if (openings > 1 && isNested(commandString)) throw new Error(NESTED_ERROR);
-    if (/^\s*\{\s*flare\s+`(?:\\[\s\S]|[^\\`])+`\s*\}\s*$/.test(commandString)) {
-      throw new Error(NO_MODEL_ERROR);
-    }
-    throw new Error(SYNTAX_ERROR);
-  }
-
-  const [, parametersString, rawPrompt] = match;
-
-  // Escaped braces (`\{ flare`) do not match: the backslash precedes the brace.
-  if (/(?<!\\)(?:\\\\)*\{\s*flare\s/.test(rawPrompt)) {
-    throw new Error(NESTED_ERROR);
-  }
-
-  const trimmedPrompt = unescapeFlarePrompt(rawPrompt).trim();
-  if (!trimmedPrompt) {
-    throw new Error('FLARE command cannot have empty prompt');
-  }
-
-  const parsed: ParsedFlareCommand = {
-    model: [...defaults.model],
-    temp: defaults.temperature,
-    postProcessing: [...defaults.postProcessing] as PostProcessingCommand[],
-    command: trimmedPrompt,
-  };
-
-  let hasTemp = false;
-  const addOperation = (name: PostProcessingCommand) => {
-    if (!parsed.postProcessing.includes(name)) parsed.postProcessing.push(name);
-  };
-
-  for (const param of parametersString.trim().split(patterns.parameterSplit)) {
-    if (!param) continue;
-
-    const separatorIndex = param.indexOf(':');
-    if (separatorIndex === -1) {
-      // Standalone post-processing keyword (e.g. "vote")
-      if (!postProcessingCommands.has(param)) {
-        throw new Error(`Unknown FLARE parameter: ${param}`);
+/** Unescape a backtick string, refusing what may not appear unescaped. */
+function readText(source: string, { raw, start }: RawString): string {
+  let text = '';
+  let copied = 0;
+  const special = /[\\{]/g;
+  let match: RegExpExecArray | null;
+  while ((match = special.exec(raw))) {
+    const at = match.index;
+    if (raw[at] === '\\') {
+      // `\\`, `` \` `` and `\{` drop the backslash; any other one is kept.
+      if ('\\`{'.includes(raw[at + 1] ?? ' ')) {
+        text += raw.slice(copied, at) + raw[at + 1];
+        copied = special.lastIndex = at + 2;
       }
-      addOperation(param as PostProcessingCommand);
       continue;
     }
-
-    const key = param.substring(0, separatorIndex);
-    const value = param.substring(separatorIndex + 1);
-    const known = key === 'model' || key === 'temp' || key === 'temperature' || postProcessingCommands.has(key);
-    if (!known) throw new Error(`Unknown FLARE parameter: ${key || param}`);
-    if (!value) throw new Error(`Missing value for FLARE parameter: ${key}`);
-
-    switch (key) {
-      case 'model': {
-        if (parsed.model.length > 0) {
-          throw new Error('Duplicate model parameter: list the models as model:a,b');
-        }
-        parsed.model = value.split(',').filter((m) => m.length > 0);
-        if (parsed.model.length === 0) {
-          throw new Error('At least one model must be specified');
-        }
-        break;
-      }
-      case 'temp':
-      case 'temperature': {
-        if (hasTemp) throw new Error('Duplicate temperature parameter');
-        hasTemp = true;
-        const tempValue = Number(value);
-        if (!DECIMAL.test(value) || !Number.isFinite(tempValue)) {
-          throw new Error(`Invalid temperature value: ${value} (must be a number)`);
-        }
-        if (tempValue < validation.temperature.min || tempValue > validation.temperature.max) {
-          throw new Error(`Temperature must be between ${validation.temperature.min} and ${validation.temperature.max}`);
-        }
-        parsed.temp = tempValue;
-        break;
-      }
-      default: {
-        if (value === 'true' || value === 'false') {
-          throw new Error(`Invalid model for ${key}: ${value} (write ${key} on its own, or ${key}:model)`);
-        }
-        addOperation(key as PostProcessingCommand);
-        const modelKey = `${key}_model` as `${string}_model`;
-        if (parsed[modelKey] !== undefined && parsed[modelKey] !== value) {
-          throw new Error(`Conflicting models for ${key}: ${parsed[modelKey]} and ${value}`);
-        }
-        parsed[modelKey] = value;
-      }
+    const offset = start + 1 + at;
+    NESTED_AT.lastIndex = at;
+    if (NESTED_AT.test(raw)) {
+      throw new FlareParseError('nested_command', NESTED_ERROR, source, offset, offset + 1);
+    }
+    REFERENCE_AT.lastIndex = at;
+    const reference = REFERENCE_AT.exec(raw);
+    if (reference) {
+      throw new FlareParseError(
+        'reserved_reference',
+        `${reference[0]} is reserved for a later version of FLARE: write \\${reference[0]} for the literal text`,
+        source,
+        offset,
+        offset + reference[0].length
+      );
     }
   }
-
-  if (parsed.model.length === 0) {
-    throw new Error(NO_MODEL_ERROR);
-  }
-
-  return parsed;
+  return text + raw.slice(copied);
 }
 
-/** True when a command opens before the braces of the first one are closed. */
-function isNested(text: string): boolean {
+/** Offset of a command opened before the first one is closed, or -1. */
+function nestedAt(text: string): number {
   const first = text.search(patterns.flareStart);
-  const end = closingBrace(text, first);
-  const inner = text.slice(first + 1, end === -1 ? text.length : end);
-  return patterns.flareStart.test(inner);
+  if (first === -1) return -1;
+  const end = matchingBraces(text).get(first);
+  const inner = text.slice(first + 1, end ?? text.length).search(patterns.flareStart);
+  return inner === -1 ? -1 : first + 1 + inner;
+}
+
+function syntaxError(source: string, code: FlareParseErrorCode, at: number): FlareParseError {
+  const nested = nestedAt(source);
+  if (nested !== -1) {
+    return new FlareParseError('nested_command', NESTED_ERROR, source, nested, nested + 1);
+  }
+  const hint =
+    code === 'unterminated_string'
+      ? ' (a backtick string is not closed)'
+      : code === 'missing_prompt'
+        ? ' (the prompt is missing)'
+        : '';
+  // At the end of the input the last character is marked, so there is something to underline.
+  const from = at < source.length ? at : Math.max(0, source.length - 1);
+  return new FlareParseError(code, SYNTAX_ERROR + hint, source, from, Math.min(from + 1, source.length));
+}
+
+/** Parse exactly one command into an AST with positions. Throws FlareParseError. */
+export function parseFlare(source: string): FlareAst {
+  if (typeof source !== 'string' || !source.trim()) {
+    throw new FlareParseError('empty_input', 'Invalid FLARE command: must be a non-empty string');
+  }
+  const start = source.length - source.trimStart().length;
+  const scanned = scanCommand(source, start);
+  if (!scanned.ok) throw syntaxError(source, scanned.code, scanned.at);
+  if (source.slice(scanned.end).trim()) throw syntaxError(source, 'syntax', scanned.end);
+
+  const promptSpan = { start: scanned.prompt.start + 1, end: scanned.prompt.end - 1 };
+  const prompt = readText(source, scanned.prompt).trim();
+  if (!prompt) {
+    throw new FlareParseError(
+      'empty_prompt',
+      'Invalid FLARE command syntax: FLARE command cannot have empty prompt',
+      source,
+      scanned.prompt.start,
+      scanned.prompt.end
+    );
+  }
+
+  const ast: FlareAst = {
+    type: 'command',
+    start,
+    end: scanned.end,
+    promptSpan,
+    params: [],
+    model: [...defaults.model],
+    strict: false,
+    operations: [],
+    prompt,
+  };
+  const seen = new Set<string>();
+  for (const param of scanned.params) ast.params.push(readParam(source, param, ast, seen));
+  return ast;
+}
+
+/** Apply one parameter to the AST and return its node. */
+function readParam(source: string, raw: RawParam, ast: FlareAst, seen: Set<string>): FlareParamNode {
+  const fail = (code: FlareParseErrorCode, message: string): never => {
+    throw new FlareParseError(code, message, source, raw.start, raw.end);
+  };
+  const colon = raw.word.indexOf(':');
+  const key = colon === -1 ? raw.word : raw.word.slice(0, colon);
+  const isOperation = postProcessingCommands.has(key);
+  if (!isOperation && !PARAMETERS.has(key) && key !== 'strict') {
+    fail('unknown_parameter', `Unknown FLARE parameter: ${key || raw.word}`);
+  }
+  const once = (name: string, message: string) => {
+    if (seen.has(name)) fail('duplicate_parameter', message);
+    seen.add(name);
+  };
+
+  const node: FlareParamNode = { key, start: raw.start, end: raw.end };
+  if (colon === -1) {
+    if (key === 'strict') {
+      once('strict', 'Duplicate strict parameter');
+      ast.strict = true;
+    } else if (isOperation) {
+      ast.operations.push({ name: key as PostProcessingCommand });
+    } else {
+      fail('missing_value', `Missing value for FLARE parameter: ${key}`);
+    }
+    return node;
+  }
+
+  if (key === 'strict') fail('unexpected_value', 'strict takes no value');
+  let value = raw.word.slice(colon + 1);
+  if (raw.string) {
+    if (key !== 'system') fail('unexpected_value', `${key} does not take a backtick string`);
+    value = readText(source, raw.string).trim();
+    node.valueSpan = { start: raw.string.start, end: raw.string.end };
+    if (!value) fail('empty_system', 'The system prompt cannot be empty');
+  } else {
+    if (!value) fail('missing_value', `Missing value for FLARE parameter: ${key}`);
+    if (key === 'system') fail('unexpected_value', 'system takes a backtick string: system:`...`');
+    node.valueSpan = { start: raw.start + colon + 1, end: raw.end };
+  }
+  node.value = value;
+
+  switch (key) {
+    case 'model': {
+      once('model', 'Duplicate model parameter: list the models as model:a,b');
+      ast.model = value.split(',').filter((m) => m.length > 0);
+      if (ast.model.length === 0) fail('no_model', 'At least one model must be specified');
+      break;
+    }
+    case 'temp':
+    case 'temperature': {
+      once('temp', 'Duplicate temperature parameter');
+      const temp = Number(value);
+      if (!DECIMAL.test(value) || !Number.isFinite(temp)) {
+        fail('invalid_temperature', `Invalid temperature value: ${value} (must be a number)`);
+      }
+      const { min, max } = validation.temperature;
+      if (temp < min || temp > max) fail('temperature_out_of_range', `Temperature must be between ${min} and ${max}`);
+      ast.temp = temp;
+      break;
+    }
+    case 'max': {
+      once('max', 'Duplicate max parameter');
+      const maxTokens = Number(value);
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(maxTokens) || maxTokens < 1) {
+        fail('invalid_max_tokens', `Invalid max value: ${value} (must be a positive whole number of tokens)`);
+      }
+      ast.maxTokens = maxTokens;
+      break;
+    }
+    case 'system': {
+      once('system', 'Duplicate system parameter');
+      ast.system = value;
+      break;
+    }
+    default: {
+      if (!modelOperations.has(key)) {
+        fail('unexpected_value', `${key} does not call a model: write it on its own`);
+      }
+      if (!patterns.modelId.test(value)) {
+        fail('invalid_model', `Invalid model for ${key}: ${value} (an operation takes one model id)`);
+      }
+      if (value === 'true' || value === 'false') {
+        fail('invalid_model', `Invalid model for ${key}: ${value} (write ${key} on its own, or ${key}:model)`);
+      }
+      ast.operations.push({ name: key as PostProcessingCommand, model: value });
+    }
+  }
+  return node;
+}
+
+/** The `*_model` fields, and whether they can express every per-operation model. */
+function operationModels(operations: OperationSpec[]) {
+  const models: Record<`${string}_model`, string> = {};
+  let lossy = false;
+  const firstUse = new Map<string, string | undefined>();
+  for (const { name, model } of operations) {
+    if (firstUse.has(name) && firstUse.get(name) !== model) {
+      // A bare repeat beside a named one is only lossy if the named one came first.
+      if (firstUse.get(name) !== undefined || model !== undefined) lossy = true;
+    }
+    firstUse.set(name, model);
+    if (model !== undefined) models[`${name}_model`] ??= model;
+  }
+  return { models, lossy };
+}
+
+/**
+ * Parse a command into the flat shape. Use `parseFlare` for positions, the
+ * written temperature and per-step models.
+ */
+export function parseFlareCommand(commandString: string): ParsedFlareCommand {
+  const ast = parseFlare(commandString);
+  const { models, lossy } = operationModels(ast.operations);
+  return {
+    model: ast.model,
+    temp: ast.temp ?? defaults.temperature,
+    postProcessing: ast.operations.map((o) => o.name),
+    command: ast.prompt,
+    ...(ast.maxTokens === undefined ? {} : { maxTokens: ast.maxTokens }),
+    ...(ast.system === undefined ? {} : { system: ast.system }),
+    ...(ast.strict ? { strict: true } : {}),
+    ...(lossy ? { operations: ast.operations } : {}),
+    ...models,
+  };
 }
 
 /**
