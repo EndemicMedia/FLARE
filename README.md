@@ -10,7 +10,7 @@ FLARE ships as a static site on GitHub Pages — no installation or server requi
 
 | Page | URL |
 |------|-----|
-| 🏠 Landing page | https://endemicmedia.github.io/FLARE/ |
+| 🏠 Landing page (use cases and measurements) | https://endemicmedia.github.io/FLARE/ |
 | 🎨 Visual workflow editor | https://endemicmedia.github.io/FLARE/app/ |
 | ⚖️ LLM comparison tool | https://endemicmedia.github.io/FLARE/llm-comparison-tool/ |
 | 🎙️ Slopcaster | https://endemicmedia.github.io/FLARE/slopcaster/ |
@@ -99,6 +99,20 @@ A command may make at most 20 model calls, with at most 4 in flight.
 The relay offers concrete model ids and routing aliases: `auto` (cheapest suitable model), `auto:fast`, `auto:large`, `auto:thinking` and others. What is available depends on your key or the site's registration; the editor reads the current list from the relay. Old ids from earlier releases (`openai`, `mistral`, `gemini`, ...) are sent as `auto`.
 
 ## 🔧 Use Cases
+
+Use FLARE when you want **several independent opinions on one question, combined once**. It is not a way to get a better answer to a question one model already handles: in our small benchmark (6 text-task runs) FLARE took 49 s against 93 s for a hand-written agent pipeline and 12 s for one plain call, and blind quality did not separate the three (8.1, 7.8, 8.3 out of 10).
+
+| Good for | Not good for |
+|---|---|
+| Reviewing a pasted function or small diff | Easy questions (one call is faster and as good) |
+| Risk lists, pre-mortems, test ideas | Fixing bugs in a repository (no tools) |
+| A recommendation under known constraints | Current facts or sources (no search) |
+| A second opinion (`diff`), drafts to choose from (`comb`) | Code that must pass tests (no iteration) |
+| A fixed, bounded step inside a script or agent | Long multi-step planning |
+
+Method, numbers and limits: [docs/RESEARCH.md](docs/RESEARCH.md). The review that led to the current release: [docs/REVIEW.md](docs/REVIEW.md). Real outputs: [docs/EXAMPLES.md](docs/EXAMPLES.md).
+
+### Command examples
 
 #### Content Generation
 ```javascript
