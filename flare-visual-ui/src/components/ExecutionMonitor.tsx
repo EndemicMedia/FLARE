@@ -153,7 +153,9 @@ export function ExecutionMonitor() {
           const data = node.data as Record<string, unknown>;
           // A model node none of whose models were needed did not complete anything.
           const runs = node.type === 'modelQuery' && Array.isArray(data.report) ? (data.report as ModelRun[]) : [];
-          const unused = node.data.status === 'completed' && runs.length > 0 && runs.every((run) => run.notNeeded);
+          const done = node.data.status === 'completed' && runs.length > 0;
+          const unused = done && runs.every((run) => run.notNeeded || run.skipped);
+          const skipped = unused && runs.some((run) => run.skipped);
           const status = unused ? 'idle' : node.data.status || 'idle';
           const asked = Array.isArray(data.models) ? data.models.join(', ') : '';
           const label = data.label || data.text || asked || nodeTypeName(node.type);
@@ -164,7 +166,7 @@ export function ExecutionMonitor() {
             <li key={node.id} tabIndex={0}>
               <span className={`monitor-dot ${status}`} aria-hidden="true" />
               <span className="monitor-name">{String(label)}</span>
-              <span className="monitor-status">{unused ? 'not needed' : status === 'loading' ? 'running' : status}</span>
+              <span className="monitor-status">{skipped ? 'skipped' : unused ? 'not needed' : status === 'loading' ? 'running' : status}</span>
 
               {/* Hover info box: all operation parameters */}
               <div className="monitor-params" role="tooltip">

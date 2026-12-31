@@ -23,7 +23,7 @@ import { postProcessingConfig, recoveryDefaults } from '../config/defaults.js';
 import { FlareStrictError } from '../core/errors.js';
 import type { ModelQueryResult } from '../models/queryMultiple.js';
 import { readChoice } from './vote.js';
-import { majorityOf, tally } from './majority.js';
+import { majorityOf, normalizeAnswer, tally } from './majority.js';
 
 export { readChoice } from './vote.js';
 export { normalizeAnswer, tally, majorityOf } from './majority.js';
@@ -197,6 +197,10 @@ interface Candidate {
   modelIndex?: number;
   model?: string;
   answeredBy?: string;
+  /** Set when another model was asked in place of the listed one. */
+  substitute?: string;
+  /** Left by a `vote` or `majority` that chose among several: nothing to count again. */
+  reduced?: boolean;
 }
 
 async function vote(candidates: Candidate[], run: Run): Promise<Candidate> {
@@ -399,11 +403,11 @@ export async function applyExpansion(
  */
 function majority(candidates: Candidate[], asked: number, run: Run): Candidate {
   // One answer of one model, or what an earlier operation left: nothing to count.
-  if (candidates.length === 1 && (asked === 1 || candidates[0].modelIndex === undefined)) {
+  if (candidates.length === 1 && (asked === 1 || candidates[0].reduced || candidates[0].modelIndex === undefined)) {
     finish(run, { operation: 'majority', outcome: 'skipped' });
     return candidates[0];
   }
-  const { index, count } = tally(candidates.map((c) => c.text));
+  const { index, count } = tally(candidates);
   const of = candidates[0].modelIndex === undefined ? candidates.length : asked;
   const needed = majorityOf(of);
   const { modelIndex, model, answeredBy } = candidates[index];
@@ -419,7 +423,11 @@ function majority(candidates: Candidate[], asked: number, run: Run): Candidate {
   };
   if (count >= needed) finish(run, report);
   else {
-    const error = `No majority: the most frequent answer was given ${count} of ${of} times, ${needed} are needed`;
+    // Equal answers one stand-in wrote are one opinion; say so where that made the count.
+    const key = normalizeAnswer(candidates[index].text);
+    const equal = key ? candidates.filter((c) => normalizeAnswer(c.text) === key).length : count;
+    const note = equal > count ? ' (equal answers by one stand-in model count once)' : '';
+    const error = `No majority: the most frequent answer was given ${count} of ${of} times, ${needed} are needed${note}`;
     fallBack(run, { ...report, outcome: 'fallback', error, errorCode: 'no_majority', status: 200 });
   }
   return candidates[index];
@@ -440,11 +448,11 @@ export function calculateSimilarity(text1: string, text2: string): number {
 }
 
 /** Why each response would be removed; all null when that would remove every one. */
-function filterReasons(responses: string[]): Array<DroppedAnswer['reason'] | null> {
+function filterReasons(responses: string[], keepRepeats = false): Array<DroppedAnswer['reason'] | null> {
   const sets = responses.map(words);
   const reasons = responses.map((response, i): DroppedAnswer['reason'] | null => {
     if (response.length < postProcessingConfig.filter.minLength) return 'short';
-    for (let j = 0; j < i; j++) {
+    for (let j = 0; !keepRepeats && j < i; j++) {
       if (jaccard(sets[i], sets[j]) > postProcessingConfig.filter.maxSimilarity) return 'duplicate';
     }
     return null;
@@ -462,12 +470,13 @@ export function applyFiltering(responses: string[]): string[] {
   return responses.filter((_, i) => reasons[i] === null);
 }
 
-function filter(candidates: Candidate[], run: Run): Candidate[] {
+/** `keepRepeats`: a later `majority` counts them, so they are not removed here. */
+function filter(candidates: Candidate[], run: Run, keepRepeats: boolean): Candidate[] {
   if (candidates.length === 1) {
     finish(run, { operation: 'filter', outcome: 'skipped' });
     return candidates;
   }
-  const reasons = filterReasons(candidates.map((c) => c.text));
+  const reasons = filterReasons(candidates.map((c) => c.text), keepRepeats);
   const dropped = reasons.flatMap((reason, i): DroppedAnswer[] => {
     const { modelIndex } = candidates[i];
     return reason ? [{ candidate: i, reason, ...(modelIndex === undefined ? {} : { modelIndex }) }] : [];
@@ -498,13 +507,16 @@ export async function applyPostProcessing(
   let candidates: Candidate[] = modelResults.flatMap((r, modelIndex): Candidate[] => {
     if (typeof r === 'string') return [{ text: r }];
     return r.success && r.response !== undefined
-      ? [{ text: r.response, modelIndex, model: r.model, answeredBy: r.answeredBy }]
+      ? [{ text: r.response, modelIndex, model: r.model, answeredBy: r.answeredBy, substitute: r.substitute }]
       : [];
   });
   if (candidates.length === 0) {
     throw new Error('No successful model results to post-process');
   }
-  const answered = candidates[0].model;
+  // The first listed model that answered itself: one a stand-in answered for has just failed.
+  // When stand-ins wrote every answer, the first stand-in is the model known to work.
+  const own = candidates.find((c) => !c.substitute);
+  const answered = own ? own.model : candidates[0].substitute;
   // `strict` needs the reports even when the caller wants none.
   const reports = report ?? [];
 
@@ -522,7 +534,7 @@ export async function applyPostProcessing(
         candidates = [{ text: await summarize(texts(), run) }];
         break;
       case 'vote':
-        candidates = [await vote(candidates, run)];
+        candidates = [{ ...(await vote(candidates, run)), ...(candidates.length > 1 ? { reduced: true } : {}) }];
         break;
       case 'comb':
         finish(run, { operation: 'comb', outcome: candidates.length > 1 ? 'applied' : 'skipped' });
@@ -535,10 +547,10 @@ export async function applyPostProcessing(
         candidates = [{ text: await expand(texts(), run) }];
         break;
       case 'filter':
-        candidates = filter(candidates, run);
+        candidates = filter(candidates, run, commands.slice(index + 1).some((c) => (typeof c === 'string' ? c : c.name) === 'majority'));
         break;
       case 'majority':
-        candidates = [majority(candidates, context.majorityAsked ?? modelResults.length, run)];
+        candidates = [{ ...majority(candidates, context.majorityAsked ?? modelResults.length, run), reduced: true }];
         break;
     }
   }

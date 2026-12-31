@@ -92,7 +92,8 @@ in the diagnostics.
 Operations run **in the order written**, each on the answers left by the one
 before. They are not deduplicated: `exp exp` expands twice. `sum`, `vote`, `diff`
 and `exp` may name their own model (`vote:auto:thinking`), per step; otherwise
-they ask the first listed model that answered. `comb` and `filter` call no model
+they ask the first listed model that answered itself (if another model stood in
+for every one, the first stand-in). `comb` and `filter` call no model
 and take none, nor does `majority`. All four model operations are given the question.
 
 | Operation | Answers in → out | Calls | Temperature | What it does | If its call fails |
@@ -115,6 +116,8 @@ and take none, nor does `majority`. All four model operations are given the ques
   opinion, not a count of votes.
 - **`vote`** over identical answers (ignoring surrounding space) asks no judge: it
   is reported as `skipped` with `reason: 'identical'`.
+- **`filter`** keeps repeated answers when a `majority` follows it, because
+  `majority` counts them.
 - **`filter`** is not a quality judge. It removes answers shorter than 20
   characters and answers sharing more than 90% of their words with an earlier one.
   A correct short answer such as `7` is removed. If it would remove every answer,
@@ -128,7 +131,10 @@ and take none, nor does `majority`. All four model operations are given the ques
   When `majority` is the first operation, the remaining models are cancelled as
   soon as a majority exists (`errorCode: 'not_needed'`, which does not degrade
   the run); `stragglers: false` waits for all. It is otherwise never cut short by
-  the rule for slow models. With one model it is `skipped`.
+  the rule for slow models. With one model it is `skipped`, as it is after a
+  `vote` or `majority` that already chose one answer. Equal answers written by one
+  stand-in model count once, and an answer of which nothing is left (`...`) counts
+  for none.
 
 Results are values: **model output is never parsed or executed**, even when it
 contains a command.
@@ -150,7 +156,8 @@ Write it in one of two ways, anything else is `invalid_escalation`:
   correct and complete. Only a reply starting with `yes` accepts it.
 
 Otherwise the command runs as written, with the listed models and operations. The
-first answers are not handed on to them. A check that gives no usable verdict is
+first answers are not handed on to them, not even by the cache, which keeps the
+two stages apart. A check that gives no usable verdict is
 the warning `check_failed`. The listed models are also asked when a
 first call fails or is cut off, when the check gives no usable verdict or another
 model had to give it, and when one stand-in wrote both first answers. The first

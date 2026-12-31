@@ -159,7 +159,7 @@ export async function executeFlareCommand(
 
     const escalation = spec.first
       ? await escalate(spec, run, modelRun, {
-          asking: { ...asking, ...watch('first', spec.first) },
+          asking: { ...asking, ...watch('first', spec.first), cacheScope: 'first' },
           temperature,
           // The first stage leaves the listed models at least half of their time.
           until: startedAt + (end - reserve - startedAt) / 2,
@@ -183,8 +183,8 @@ export async function executeFlareCommand(
           stragglers: stragglerRule(spec, run),
           ...(counting
             ? {
-                decided: (answers: string[]) =>
-                  tally(answers).count >= needed
+                decided: (answers: ModelQueryResult[]) =>
+                  tally(answers.map((a) => ({ ...a, text: a.response! }))).count >= needed
                     ? `Not needed: ${needed} of ${spec.model.length} models had already given the same answer`
                     : undefined,
               }

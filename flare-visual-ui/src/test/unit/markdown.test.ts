@@ -25,6 +25,17 @@ describe('renderMarkdown', () => {
     expect(el.textContent?.trim()).toBe(hostile);
   });
 
+  it('keeps TeX as written', () => {
+    const inline = 'at least \\(\\lceil m/2\\rceil\\) keys and \\(a_1 + b_2\\)';
+    expect(dom(inline).textContent?.trim()).toBe(inline);
+    const block = '\\[\nx_i\n= y_j\n\\]';
+    expect(dom(block).textContent?.trim()).toBe(block);
+    expect(dom('$$a_1 * b_2 * c$$').textContent?.trim()).toBe('$$a_1 * b_2 * c$$');
+    expect(dom(block).querySelector('h1, h2, em')).toBeNull();
+    expect(dom('`\\(x\\)`').querySelector('code')?.textContent).toBe('\\(x\\)');
+    expect(dom('\\(<img src=x>\\)').querySelector('img')).toBeNull();
+  });
+
   it('loads no remote images', () => {
     expect(dom('![x](https://tracker.example/p.png)').querySelector('img')).toBeNull();
   });

@@ -48,7 +48,9 @@ export async function escalate(spec: FlareSpec, run: FlareContext, models: Flare
     const [a, b] = responses;
     // A stand-in that wrote both answers is one opinion, not two.
     const alone = (a.substitute || b.substitute) && a.answeredBy === b.answeredBy;
-    const agreed = !alone && normalizeAnswer(a.response!) === normalizeAnswer(b.response!);
+    const first = normalizeAnswer(a.response!);
+    // Two answers of which nothing is left (`...`, `***`) agree on nothing.
+    const agreed = !alone && first !== '' && first === normalizeAnswer(b.response!);
     return agreed ? done(false, 'agreed') : done(true, 'disagreed');
   }
 

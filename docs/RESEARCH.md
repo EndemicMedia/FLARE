@@ -104,6 +104,22 @@ Tokens after: puzzle FLARE 14,166, agent 24,402, single 2,712; function FLARE 52
 
 In both FLARE hard runs one model was dropped, and in both, recovery had another model write an answer the command had asked from a listed one. The run said so and was marked `degraded`. In the puzzle run two of the answers then came from the same model.
 
+### Straggler rule on and off
+
+Same three models and operations as above, `max:8000`, one run per task and arm, the two arms of a task run at the same time. One blind judge (`glm-5.4`), both answer orders.
+
+| Task | On: time, calls, scores | Off: time, calls, scores | Dropped when on |
+|---|---|---|---|
+| Code review | 40.4 s, 4, 9 and 9 | 31.2 s, 4, 9 and 9 | none |
+| Decision | 58.6 s, 4, 9 and 9 | 34.0 s, 4, 9 and 9 | `mimo` |
+| Pre-mortem | 43.1 s, 4, 9 and 8 | 50.6 s, 4, 8 and 8 | `mimo` |
+| Lamp puzzle | 159 s, 6, 9 and 10 | 265 s, 10, 10 and 10 | `mimo` |
+
+- **Text tasks:** the mean was 47.4 s with the rule on and 38.6 s off. This does not show that the rule is slower: in the code review nothing was dropped, so both arms did the same and still differed by 9 s. The noise between runs is as large as the effect.
+- **Puzzle:** the rule saved about 105 s in this one run. With it off, `mimo` failed with `upstream_quota_exhausted` after 246 s. In both arms `deepseek` answered in place of `kimi`, which the run reported.
+- **Quality:** no difference can be detected with one run per task.
+- **Tokens:** not compared. The counts of runs with a dropped model probably leave out what that model had spent.
+
 ### Other check
 
 All 17 built-in examples ran once without a failed run (`scripts/run-examples.mjs`), in 3 to 64 s each. One dropped a slow model; one needed a recovery. This checks that they run, not how good the answers are.
@@ -112,7 +128,7 @@ All 17 built-in examples ran once without a failed run (`scripts/run-examples.mj
 
 - **Two runs per text task and one per hard task** after (two before), each on a single day, one relay, one choice of models. The relay's speed changes between days: the agent pipeline, whose design did not change, went from 85 s to 93 s.
 - **The before and after rounds are not a controlled experiment.** Agent and single use the same library, so they also run the new code.
-- **The straggler rule was not tested on against off**, so whether dropping an answer costs quality is not known.
+- **The straggler rule was compared on against off only once per task** (above). That is too little to say whether dropping an answer costs quality, or how much time it saves.
 - **The agent is one plausible design,** hand-written and not tuned. Its workers had no tools. A real coding agent can do things this comparison does not test.
 - **`max:8000` and `mimo-v2.6-flash`** shape the hard tasks: the first triggers recovery, the second is often the slowest.
 - **Judges are language models** and disagree by several points at times.

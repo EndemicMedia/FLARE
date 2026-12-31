@@ -19,6 +19,8 @@ export interface ModelRun {
   substituted?: boolean;
   /** Set when recovery had to ask more than once. */
   asks?: number;
+  /** Left out because the user went on with the answers so far: not a failure. */
+  skipped?: boolean;
   /** Not asked, or not waited for, because the outcome was already decided. */
   notNeeded?: boolean;
   /** Taken from an earlier run: no call was made. */

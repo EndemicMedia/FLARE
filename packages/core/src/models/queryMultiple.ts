@@ -60,8 +60,10 @@ export interface QueryMultipleOptions {
    * Asked after each answer; a reason means the rest cannot change the outcome,
    * so they are cancelled at once, with `errorCode: 'not_needed'`.
    */
-  decided?(answers: string[]): string | undefined;
+  decided?(answers: ModelQueryResult[]): string | undefined;
   cache?: AnswerCache;
+  /** Keeps answers apart in the cache: those of `first:` are not those of the listed models. */
+  cacheScope?: string;
 }
 
 function failure(model: string, reason: unknown): ModelQueryResult {
@@ -115,8 +117,8 @@ export async function queryMultipleModels(
   options: QueryMultipleOptions = {}
 ): Promise<ModelQueryResult[]> {
   const { system, maxTokens, limiter = context.limiter, onStart, onEnd, onRetry, onRecovery, stragglers } = options;
-  const { onDelta, decided, cache } = options;
-  const answers: string[] = [];
+  const { onDelta, decided, cache, cacheScope } = options;
+  const answers: ModelQueryResult[] = [];
   let droppedCode = 'dropped';
   /** Same model and settings, same question; a repeated id is another sample. */
   const key = (index: number) =>
@@ -128,6 +130,7 @@ export async function queryMultipleModels(
       temperature,
       maxTokens ?? null,
       models.slice(0, index).filter((m) => m === models[index]).length,
+      ...(cacheScope ? [cacheScope] : []),
     ]);
   const stopRest = (because: string, code: string) => {
     droppedBecause = because;
@@ -168,7 +171,7 @@ export async function queryMultipleModels(
     ended[index] = true;
     if (result.success) {
       answered++;
-      answers.push(result.response!);
+      answers.push(result);
     } else failed++;
     onEnd?.(index, result);
     const why = result.success && !ended.every(Boolean) ? decided?.(answers) : undefined;

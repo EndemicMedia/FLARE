@@ -264,7 +264,7 @@ footer ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem
   <h3>Before you rely on it</h3>
   <ul class="plain">
     <li>A panel usually takes tens of seconds and can take minutes.</li>
-    <li>With <code>vote</code>, <code>sum</code> or <code>exp</code> and three or more models, a slow model can be dropped. We have not tested whether that costs quality.</li>
+    <li>With <code>vote</code>, <code>sum</code> or <code>exp</code> and three or more models, a slow model can be dropped. Compared once on each of four tasks: no quality difference could be detected, and time was saved only on the hard one.</li>
     <li>When a model fails, another may answer in its place, possibly from another vendor. It is reported. Add <code>exact</code> to send the prompt only to models you name, for confidential text.</li>
     <li>One command makes at most 20 model calls, 4 at a time.</li>
     <li>All models come from the <a href="https://llm.endemicmedia.com">Endemic Media relay</a>, so your prompts go there.</li>

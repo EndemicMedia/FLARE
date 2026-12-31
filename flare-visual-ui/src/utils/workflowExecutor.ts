@@ -127,7 +127,7 @@ function addModelRun(state: ModelNodeState, run: ModelRun): ModelRun {
   state.runs.push(run);
   if (run.ok) state.texts.push(run.text ?? '');
   // Left out on purpose: nothing went wrong with this model.
-  else if (!run.notNeeded) {
+  else if (!run.notNeeded && !run.skipped) {
     const error = run.error ?? 'Failed';
     state.errors.push(error.includes(run.model) ? error : `${run.model}: ${error}`);
   }
@@ -247,6 +247,8 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
       if (!live.has(key)) live.set(key, { key: `${command}:${key}`, label, model, text: '', startedAt: Date.now() });
       return live.get(key)!;
     };
+    /** What `first:` gave before the listed models were asked. */
+    let escalation: FlareExecutionResult['escalation'];
     const ended = (key: string, failed: boolean) => {
       const entry = live.get(key);
       if (!entry) return;
@@ -275,7 +277,7 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
           : undefined;
     };
 
-    const onModelEnd = (index: number, response: ModelQueryResult) => {
+    const onModelEnd = (index: number, response: ModelQueryResult, skipped = false) => {
       const { nodeId } = slotOf(index);
       const state = models.get(nodeId)!;
       // A model dropped while it waited for its turn never started, and cost nothing.
@@ -283,7 +285,8 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
       if (started) state.running--;
       state.pending--;
       responses[index] = response;
-      answers[index] = addModelRun(state, toModelRun(response, started ? elapsed(`m${index}`) : undefined));
+      const shown = toModelRun(response, started ? elapsed(`m${index}`) : undefined);
+      answers[index] = addModelRun(state, skipped ? { ...shown, skipped } : shown);
       progress.done++;
       summary.calls += response.recovery?.length ?? (started ? 1 : 0);
       publishModelNode(nodeId, state);
@@ -336,6 +339,7 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
         offer();
         publish();
       } else if (event.type === 'escalation') {
+        escalation = event.escalation;
         const spent = event.escalation.responses.reduce((sum, r) => sum + (r.recovery?.length ?? (r.cached ? 0 : 1)), 0);
         const check = workflow.command.check === undefined ? 0 : 1;
         summary.calls += spent + check;
@@ -381,14 +385,14 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
       const kept = early!;
       workflow.models.forEach((model, index) => {
         if (answers[index]) return;
-        ended(`model${index}`, true);
+        ended(`model${index}`, false);
         onModelEnd(index, {
           model,
           success: false,
           errorCode: 'dropped',
           error: 'Not waited for: you went on with the answers so far',
           ...(live.get(`model${index}`)?.text ? { partial: live.get(`model${index}`)!.text } : {}),
-        });
+        }, true);
       });
       publish();
       const spec = toFlareSpec(parseFlare(workflow.text));
@@ -398,8 +402,9 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
       // The engine looks the models up in order, so this hands each its own answer.
       const cache = {
         get: () => {
-          const { response, answeredBy } = responses[kept[next++]]!;
-          return { response: response!, answeredBy };
+          // Who stood in for whom still counts, as for `majority`.
+          const { response, answeredBy, substitute } = responses[kept[next++]]!;
+          return { response: response!, answeredBy, substitute };
         },
         set: () => {},
       };
@@ -410,18 +415,24 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
       );
       const all = responses as ModelQueryResult[];
       const note = `Used ${kept.length} of ${workflow.models.length} answers: you did not wait for the others`;
-      const used = all.reduce(
+      // The first stage ran, and was paid for, before the user went on.
+      const before = escalation?.responses ?? [];
+      const check = escalation && workflow.command.check !== undefined ? 1 : 0;
+      const used = [...before, ...all].reduce(
         (sum, r, i) => ({
           // A model that never got its turn was not called.
-          calls: sum.calls + (r.recovery?.length ?? (startTimes.has(`m${i}`) ? 1 : 0)),
+          calls:
+            sum.calls +
+            (r.recovery?.length ?? ((i < before.length ? !r.cached : startTimes.has(`m${i - before.length}`)) ? 1 : 0)),
           tokens: sum.tokens + (r.usage?.total_tokens ?? 0),
           promptTokens: sum.promptTokens + (r.usage?.prompt_tokens ?? 0),
           completionTokens: sum.completionTokens + (r.usage?.completion_tokens ?? 0),
         }),
-        rest.usage
+        { ...rest.usage, calls: rest.usage.calls + check }
       );
       return {
         ...rest,
+        ...(escalation ? { escalation } : {}),
         modelResponses: all,
         operations: rest.operations.map((report) => ({
           ...report,
@@ -461,7 +472,11 @@ async function runTextWorkflows(workflows: CompiledWorkflow[], options: ExecuteO
       const { result, operations, diagnostics, usage } = execution;
       const details = toRunDetails(execution, Date.now() - startedAt);
       // The times seen here: a run over the answers so far has none of its own.
-      details.models = details.models.map((run, i) => ({ ...run, durationMs: answers[i]?.durationMs ?? run.durationMs }));
+      details.models = details.models.map((run, i) => ({
+        ...run,
+        durationMs: answers[i]?.durationMs ?? run.durationMs,
+        ...(answers[i]?.skipped ? { skipped: true } : {}),
+      }));
       summary.degraded ||= execution.status === 'degraded';
       summary.tokens += usage.tokens;
 

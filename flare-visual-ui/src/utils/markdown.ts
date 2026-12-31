@@ -9,9 +9,30 @@ import { Marked } from 'marked';
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/**
+ * TeX between `\(..\)`, `\[..\]` or `$$..$$`. It is not rendered, but Markdown must
+ * not eat its backslashes or read its `_` as emphasis: it is shown as written.
+ */
+const MATH = /^(?:\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$)/;
+const BLOCK_MATH = /^ {0,3}(?:\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$)[ \t]*(?:\n+|$)/;
+
+const math = (name: string, level: 'block' | 'inline', rule: RegExp) => ({
+  name,
+  level,
+  // Only inline: a block `start` would cut the paragraph before it and lose the space.
+  ...(level === 'inline' ? { start: (source: string) => /\\\(|\\\[|\$\$/.exec(source)?.index } : {}),
+  tokenizer(source: string) {
+    const found = rule.exec(source);
+    return found ? { type: name, raw: found[0], text: found[0].trim() } : undefined;
+  },
+  renderer: (token: { text?: string }) =>
+    level === 'block' ? `<p>${escapeHtml(token.text!)}</p>` : escapeHtml(token.text!),
+});
+
 const marked = new Marked({
   gfm: true,
   breaks: true,
+  extensions: [math('mathBlock', 'block', BLOCK_MATH), math('mathInline', 'inline', MATH)],
   renderer: {
     html: ({ text }) => escapeHtml(text),
     // A remote image would tell its host that the answer was read.

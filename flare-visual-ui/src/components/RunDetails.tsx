@@ -44,13 +44,13 @@ export function RunDetails({ details }: { details: Details }) {
         <h4>Models</h4>
         <ul>
           {models.map((run, i) => (
-            <li key={i} className={run.ok ? '' : 'failed'}>
+            <li key={i} className={run.ok || run.skipped ? '' : 'failed'}>
               <div className="run-row">
                 <strong>
                   {i + 1}. {run.model}
                 </strong>
                 {run.winner && <span className="winner-badge">Vote winner</span>}
-                {!run.ok && <span className="failed-badge">{run.notNeeded ? 'Not needed' : run.dropped ? 'Not waited for' : 'Failed'}</span>}
+                {!run.ok && <span className="failed-badge">{run.notNeeded ? 'Not needed' : run.skipped || run.dropped ? 'Not waited for' : 'Failed'}</span>}
                 {run.substituted && <span className="failed-badge">Another model</span>}
               </div>
               <div className="run-meta">{run.ok ? runMeta(run) : run.error}</div>

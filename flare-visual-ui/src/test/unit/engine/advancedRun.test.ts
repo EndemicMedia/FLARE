@@ -94,6 +94,10 @@ describe('runs with names, escalation, reuse and early answers', () => {
       [true, true],
     ]);
     expect(output().warning).toContain('was dropped');
+    // Left out on request: nothing failed.
+    expect(output().details!.models[0]).toMatchObject({ skipped: true });
+    expect(state().getNode('f-0-model-0')!.data).toMatchObject({ status: 'completed' });
+    expect(state().getNode('f-0-model-0')!.data.error).toBeUndefined();
     expect(useLive.getState().commands).toEqual({});
   });
 
@@ -111,6 +115,23 @@ describe('runs with names, escalation, reuse and early answers', () => {
     expect(step.error).toContain('2 of 5');
     expect(output().warning).toContain('Majority');
     expect(output().warning).not.toContain('undefined');
+  });
+
+  it('keeps the quick answers in the details when going on after an escalation', async () => {
+    load('{ flare first:q,r model:slow,b,c filter vote `Q` }');
+    const { client } = mockHttp((call) => {
+      const model = call.body!.model as string;
+      if (model === 'slow') return new Promise(() => {});
+      return chatAnswer(prompts(call.body).startsWith('You are judging') ? '1' : `a long answer written by the model ${model}`);
+    });
+    const done = runWorkflow({ httpClient: client });
+    await expect.poll(() => useLive.getState().commands[0]?.finish).toBeTruthy();
+    await expect.poll(() => useLive.getState().commands[0].entries.filter((e) => e.key.includes(':model') && e.text).length).toBe(2);
+    goOn();
+    await done;
+    expect(output().details!.first).toMatchObject([{ model: 'q' }, { model: 'r' }]);
+    expect(output().details!.calls).toBe(state().runSummary!.calls);
+    expect(state().runSummary!.calls).toBe(6);
   });
 
   it('refuses several commands that together exceed the document limit', async () => {
