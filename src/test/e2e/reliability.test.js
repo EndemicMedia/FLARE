@@ -93,6 +93,7 @@ describe('POST /generate-image abort (mock relay)', () => {
     app = await startApp((body, url) => (url.endsWith('/cancel') ? { status: 200, data: {} } : start()), running);
   });
   afterEach(() => app.close());
+  const polls = () => app.calls.filter((c) => c.method === 'GET' && c.url.includes('/jobs/'));
   const cancels = () => app.calls.filter((c) => c.url.endsWith('/mj_1/cancel'));
 
   async function disconnect(when) {
@@ -106,7 +107,7 @@ describe('POST /generate-image abort (mock relay)', () => {
   }
 
   it('cancels the job when the caller leaves while it runs', async () => {
-    await disconnect(() => app.calls.some((c) => c.method === 'GET'));
+    await disconnect(() => polls().length > 0);
     await until(() => cancels().length === 1);
   });
 
@@ -115,7 +116,7 @@ describe('POST /generate-image abort (mock relay)', () => {
     await disconnect(() => release);
     release();
     await until(() => cancels().length === 1);
-    expect(app.calls.filter((c) => c.method === 'GET')).to.be.empty;
+    expect(polls()).to.be.empty;
   });
 
   it('answers 504 and cancels the job after the deadline', async () => {

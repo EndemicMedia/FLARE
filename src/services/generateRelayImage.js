@@ -4,7 +4,7 @@
  * Pass `mediaModels` to reuse a model list already fetched and `client` to reuse
  * a relay client.
  */
-import { apiConfig, createRelayClient, supportedSettings, usableImageModel, FlareApiError } from '../../packages/core/dist/index.js';
+import { apiConfig, createRelayClient, startImageJob, supportedSettings, usableImageModel, FlareApiError } from '../../packages/core/dist/index.js';
 
 export async function generateRelayImage(params, context, waitOptions = {}, mediaModels, client) {
   const { prompt, model: wanted = apiConfig.relay.imageModel, width, height, seed } = params;
@@ -13,15 +13,15 @@ export async function generateRelayImage(params, context, waitOptions = {}, medi
   const relay = client ?? createRelayClient({ provider: context.provider, httpClient: context.httpClient });
 
   const settings = { width: snap(width), height: snap(height), ...(seed !== undefined && { seed }) };
-  const listed = mediaModels ?? (wanted === 'auto' ? [] : await relay.listMediaModels());
+  const listed = mediaModels ?? (await relay.listMediaModels());
   const model = usableImageModel(listed, wanted, prompt);
-  const accepted = supportedSettings(listed, model, settings);
+  const supported = supportedSettings(listed, model, settings);
   // `publish` gives a URL that can be embedded without the key.
-  const body = { prompt, model, ...accepted, publish: true };
+  const body = { prompt, model, publish: true };
   waitOptions.signal?.throwIfAborted();
   // Not aborted midway: without the job id the job could not be cancelled.
   // waitForJob cancels it when the signal has fired meanwhile.
-  const handle = await relay.startJob('image', body);
+  const { handle, settings: accepted } = await startImageJob(relay, body, supported);
   const job = await relay.waitForJob(handle, waitOptions);
 
   const imageUrl = job.artifacts?.[0]?.public_url;
@@ -35,9 +35,9 @@ export async function generateRelayImage(params, context, waitOptions = {}, medi
     model: job.model ?? handle.model ?? model,
     prompt,
     // Absent when the model renders at its own size.
-    width: body.width,
-    height: body.height,
-    seed: body.seed,
+    width: accepted.width,
+    height: accepted.height,
+    seed: accepted.seed,
     provider: 'relay'
   };
 }

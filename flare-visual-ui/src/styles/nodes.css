@@ -334,6 +334,8 @@
 .markdown pre code { padding: 0; background: none; }
 .markdown table { display: block; overflow-x: auto; border-collapse: collapse; }
 .markdown th, .markdown td { padding: 3px var(--space-2); border: 1px solid var(--line); }
+.markdown .katex { overflow-wrap: normal; }
+.markdown .katex-display { margin: 0.4em 0; padding: 2px 0; overflow-x: auto; overflow-y: hidden; }
 
 /* ===== Menu of a handle ===== */
 .handle-context-menu {

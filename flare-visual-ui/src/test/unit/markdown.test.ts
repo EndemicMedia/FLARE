@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { renderMarkdown } from '../../utils/markdown';
+import { typeset } from '../../utils/math';
 
 const dom = (source: string) => {
   const el = document.createElement('div');
@@ -34,6 +35,37 @@ describe('renderMarkdown', () => {
     expect(dom(block).querySelector('h1, h2, em')).toBeNull();
     expect(dom('`\\(x\\)`').querySelector('code')?.textContent).toBe('\\(x\\)');
     expect(dom('\\(<img src=x>\\)').querySelector('img')).toBeNull();
+  });
+
+  const math = (source: string) => {
+    const el = document.createElement('div');
+    el.innerHTML = typeset(renderMarkdown(source));
+    return el;
+  };
+
+  it('typesets TeX, inline and on its own line', () => {
+    const el = math('so \\(x^2\\) and\n\n$$\\frac{a}{b}$$\n\n\\[y\\]');
+    expect(el.querySelectorAll('.katex')).toHaveLength(3);
+    expect(el.querySelectorAll('.katex-display')).toHaveLength(2);
+  });
+
+  it('does not take single dollars, code or invalid TeX for math', () => {
+    expect(math('from $5 to $10, `\\(x\\)`').querySelector('.katex')).toBeNull();
+    expect(math('\\(\\frac{\\)').textContent?.trim()).toBe('\\(\\frac{\\)');
+  });
+
+  it('does not take price ranges for math', () => {
+    for (const text of ['$$ Italian, $$$ French', '$$$ a $$ b $$$', '$$ to $$$, $$$$ at most'])
+      expect(math(text).querySelector('.katex'), text).toBeNull();
+    expect(math('$$\\text{if $x$}$$').querySelectorAll('.katex').length).toBeGreaterThan(0);
+  });
+
+  it('lets a formula create no link, image or attribute of its own', () => {
+    const el = math(
+      '\\(\\href{javascript:alert(1)}{x} \\includegraphics{https://t.example/p.png} \\htmlData{x=1}{y}\\) \\(<img src=x>\\)'
+    );
+    expect(el.querySelector('a, img, [data-x]')).toBeNull();
+    expect(renderMarkdown('<span data-math="inline" data-x="1">a</span>')).not.toContain('<span');
   });
 
   it('loads no remote images', () => {

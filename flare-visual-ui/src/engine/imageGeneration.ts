@@ -2,7 +2,7 @@
  * Image generation as a relay media job: start, poll, download, object URL.
  */
 import { createUiRelayClient } from './provider';
-import { apiConfig, supportedSettings, usableImageModel, type HttpClient } from '@flare/core';
+import { apiConfig, startImageJob, supportedSettings, usableImageModel, type HttpClient } from '@flare/core';
 
 export interface ImageGenerationOptions {
   prompt: string;
@@ -56,12 +56,16 @@ export async function generateImage(
     height: clampDimension(options.height),
     ...(options.seed != null ? { seed: clampSeed(options.seed) } : {}),
   };
-  const listed = wanted === 'auto' ? [] : await client.listMediaModels();
+  // 'auto' works without the list: the relay then judges the settings.
+  const listed = await client.listMediaModels({ signal }).catch((error: unknown) => {
+    if (wanted !== 'auto' || signal?.aborted) throw error;
+    return [];
+  });
   const model = usableImageModel(listed, wanted, prompt);
   const takes = model === 'auto' ? undefined : listed.find((m) => m.id === model)?.params;
   const extras = Object.entries(options.params ?? {}).filter(([name, value]) => value !== '' && takes && name in takes);
   const accepted = { ...Object.fromEntries(extras), ...supportedSettings(listed, model, settings) };
-  const handle = await client.startJob('image', { prompt, model, ...accepted }, { signal });
+  const { handle } = await startImageJob(client, { prompt, model }, accepted, { signal });
   const job = await client.waitForJob(handle, { signal });
   const artifact = job.artifacts?.[0];
   if (!artifact) throw new Error('The image job finished without a result');

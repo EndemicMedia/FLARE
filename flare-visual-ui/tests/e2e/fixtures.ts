@@ -54,7 +54,12 @@ export class MockRelay {
         return {
           json: {
             data: [
-              { id: 'img-model', endpoints: ['/v1/image'], modality: 'image' },
+              {
+                id: 'img-model',
+                endpoints: ['/v1/image'],
+                modality: 'image',
+                params: { prompt: {}, width: {}, height: {}, seed: {} },
+              },
               {
                 id: 'workers-ai/@cf/black-forest-labs/flux-1-schnell',
                 endpoints: ['/v1/image'],

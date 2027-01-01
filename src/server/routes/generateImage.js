@@ -38,9 +38,12 @@ export function generateImage(context, config, services) {
       const signal = requestSignal(res, [context.signal, services.shutdown.signal], timeoutMs);
       const waitOptions = { ...config.imageWait, signal };
 
-      // One model list for the whole request; `auto` needs none.
+      // One model list for the whole request; `auto` also works without it.
       const wanted = model ?? apiConfig.relay.imageModel;
-      const listed = wanted === 'auto' ? [] : await services.catalog.mediaModels();
+      const listed = await services.catalog.mediaModels().catch((error) => {
+        if (wanted !== 'auto') throw error;
+        return [];
+      });
       const modality = listed.find((entry) => entry.id === wanted)?.modality;
       if (modality && modality !== 'image' && modality !== 'unknown') {
         throw reject(`Model ${wanted} is not an image model (${modality})`);

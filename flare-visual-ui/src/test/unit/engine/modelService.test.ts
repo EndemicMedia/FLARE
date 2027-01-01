@@ -35,6 +35,19 @@ describe('model service', () => {
   });
 });
 
+describe('the auto image model', () => {
+  it('offers a size only when a listed model takes one', async () => {
+    const auto = async (...params: object[]) => {
+      const data = params.map((p, i) => ({ id: `m${i}`, endpoints: ['/v1/image'], params: p }));
+      const { client } = mockHttp(() => ({ status: 200, data: { data } }));
+      return (await fetchImageModels(client)).find((m) => m.id === 'auto');
+    };
+    expect(await auto({ steps: {} })).toMatchObject({ sizable: false, seedable: false });
+    expect(await auto({ steps: {} }, { width: {}, seed: {} })).toMatchObject({ sizable: true, seedable: true });
+    expect(await auto()).toMatchObject({ sizable: true });
+  });
+});
+
 describe('image model parameters', () => {
   it('describes what a form can be built from, and leaves out what is set elsewhere', () => {
     expect(

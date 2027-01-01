@@ -149,7 +149,11 @@ export async function fetchImageModels(httpClient?: HttpClient): Promise<ImageMo
     const models = (await shared(httpClient).listMediaModels()).filter((m) => m.endpoints.includes('/v1/image'));
     const listed = new Map(models.map((m) => [m.id, m.params]));
     const ids = [...first, ...models.map((m) => m.id).filter((id) => !first.includes(id))];
-    return ids.map((id) => takes(id, listed.get(id)));
+    // 'auto' becomes one of the listed models, so it takes what any of them takes.
+    const auto = models.length ? Object.assign({}, ...models.map((m) => m.params)) : undefined;
+    return ids.map((id) =>
+      id === 'auto' ? { ...takes(id, auto), extras: undefined } : takes(id, listed.get(id))
+    );
   } catch (error) {
     logger.warn('Failed to fetch image models:', error);
     return first.map((id) => takes(id));

@@ -3,6 +3,7 @@ import { startApp } from '../helpers/startApp.js';
 
 const FLUX = 'workers-ai/@cf/black-forest-labs/flux-1-schnell';
 const MEDIA_MODELS = { data: [{ id: FLUX, modality: 'image', endpoints: ['/v1/image'], params: { prompt: {}, steps: {} } }, { id: 'tts', modality: 'audio', endpoints: ['/v1/audio'] }] };
+const GPU = { id: 'gpu', modality: 'image', endpoints: ['/v1/image'], params: { width: {}, height: {}, seed: {} } };
 const PUBLIC_URL = 'https://relay.test/v1/media/public/token/image-0.webp';
 
 const accept = (body, url) => ({
@@ -17,7 +18,7 @@ describe('POST /generate-image (mock relay)', () => {
       app = await startApp(accept, (url) => ({
         status: 200,
         data: url.endsWith('/v1/media/models')
-          ? MEDIA_MODELS
+          ? { data: [...MEDIA_MODELS.data, GPU] }
           : { id: 'mj_1', status: 'succeeded', artifacts: [{ id: 'art_1', public_url: PUBLIC_URL }] }
       }));
     });
@@ -27,7 +28,7 @@ describe('POST /generate-image (mock relay)', () => {
       const res = await app.http.post('/generate-image', { prompt: 'a lighthouse', model: 'auto', width: 1000, seed: 3 });
       expect(res.status).to.equal(200);
       expect(res.data).to.include({ success: true, imageUrl: PUBLIC_URL, width: 1008, height: 1024 });
-      const [start, poll] = app.calls;
+      const [start, poll] = app.calls.filter((c) => !c.url.endsWith('/v1/media/models'));
       expect(start.url).to.equal('https://relay.test/v1/image');
       expect(start.body).to.include({ prompt: 'a lighthouse', publish: true, seed: 3 });
       expect(poll.url).to.equal('https://relay.test/v1/media/jobs/mj_1');
@@ -70,6 +71,32 @@ describe('POST /generate-image (mock relay)', () => {
         expect((await app.http.post('/generate-image', body)).status).to.equal(400);
       }
       expect(app.calls.length).to.equal(before);
+    });
+  });
+
+  describe('auto routed to a model of fixed size', () => {
+    let app;
+    before(async () => {
+      app = await startApp(
+        (body, url) => ('width' in body
+          ? { status: 400, data: { error: { code: 'invalid_param', message: '"width" does not apply' } } }
+          : accept(body, url)),
+        (url) => ({
+          status: 200,
+          data: url.endsWith('/v1/media/models')
+            ? { data: [GPU] }
+            : { id: 'mj_1', status: 'succeeded', artifacts: [{ id: 'art_1', public_url: PUBLIC_URL }] }
+        })
+      );
+    });
+    after(() => app.close());
+
+    it('asks again without the size and reports none', async () => {
+      const res = await app.http.post('/generate-image', { prompt: 'x', model: 'auto' });
+      expect(res.status).to.equal(200);
+      expect(res.data.width).to.equal(undefined);
+      const sent = app.calls.filter((c) => c.method === 'POST').map((c) => 'width' in c.body);
+      expect(sent).to.deep.equal([true, false]);
     });
   });
 

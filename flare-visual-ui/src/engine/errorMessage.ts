@@ -13,7 +13,7 @@ export function describeError(error: unknown): string {
     case 'missing_api_key':
       return 'The relay does not allow this without a key on this site. Open Settings and add your relay key.';
     case 'QUOTA_EXHAUSTED':
-      return "Today's Workers AI allowance is used up (resets 00:00 UTC). Choose the 'auto' image model, which is slower.";
+      return "Today's allowance for this image model is used up (resets 00:00 UTC). Choose another image model if the list has one, or run again after the reset.";
     case 'origin_not_allowed':
       return 'The relay refused this request: this site is not registered for keyless use. Open Settings and add your relay key.';
     case 'invalid_api_key':

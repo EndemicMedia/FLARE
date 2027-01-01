@@ -20,6 +20,7 @@
     "@types/dagre": "^0.7.53",
     "dagre": "^0.8.5",
     "dompurify": "^3.5.2",
+    "katex": "^0.19.8",
     "marked": "^18.4.5",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",

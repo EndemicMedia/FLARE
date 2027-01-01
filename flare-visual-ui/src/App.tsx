@@ -39,7 +39,7 @@ import { validateConnection } from './utils/connectionValidator';
 import { freePosition } from './utils/freePosition';
 import { stripRuntimeState } from './utils/sanitizeWorkflow';
 import { ExecutionMonitor } from './components/ExecutionMonitor';
-import type { FlareNode } from './types/nodes';
+import type { FlareNode, OutputNodeData } from './types/nodes';
 import { DEFAULT_IMAGE_MODEL } from './engine/imageGeneration';
 import { CallEstimate } from './components/CallEstimate';
 import { useRunEstimate } from './hooks/useRunEstimate';
@@ -71,12 +71,23 @@ const minimapColor = (node: Node) => MINIMAP_COLORS[node.type ?? ''] ?? 'var(--l
 
 const narrowCanvas = () => (document.querySelector('.reactflow-canvas')?.clientWidth || Infinity) < 600;
 
+const isOver = (state: string) => state === 'completed' || state === 'error';
+/** How long after a run a node may still grow (math, images) and be framed again. */
+const SETTLE_MS = 3000;
+
 /** Fit the graph to the canvas. A phone cannot show it readably: there, the result or the prompt. */
 function frameGraph(flow: ReactFlowInstance | null): void {
   const { nodes, executionState } = useFlareWorkflowStore.getState();
-  const focus =
-    (executionState === 'completed' ? nodes.find((n) => n.type === 'output') : undefined) ??
-    nodes.find((n) => n.type === 'textInput');
+  const outputs = nodes.filter((n) => n.type === 'output');
+  const result = isOver(executionState)
+    ? (outputs.find((n) => {
+        const data = n.data as OutputNodeData;
+        return data.content || data.imageUrl;
+      }) ??
+      nodes.find((n) => n.data.error) ??
+      outputs[0])
+    : undefined;
+  const focus = result ?? nodes.find((n) => n.type === 'textInput');
   if (narrowCanvas() && focus) flow?.fitView({ nodes: [{ id: focus.id }], duration: 300, padding: 0.08, maxZoom: 1 });
   else flow?.fitView({ duration: 300, padding: 0.15, maxZoom: 1.2 });
 }
@@ -143,12 +154,18 @@ function App() {
     return () => window.clearTimeout(id);
   }, [nodes.length, showSyntax, graphEpoch]);
 
-  // A wide canvas stays where the user put it after a run; a phone moves to the result.
+  // A wide canvas stays where the user put it after a run; a phone moves to the result,
+  // and again if that changes size as it settles.
+  const heights = nodes.map((n) => n.height ?? 0).join();
+  const endedAt = useRef(0);
   useEffect(() => {
-    if (executionState !== 'completed' || !narrowCanvas()) return;
+    endedAt.current = isOver(executionState) ? Date.now() : 0;
+  }, [executionState]);
+  useEffect(() => {
+    if (!isOver(executionState) || Date.now() - endedAt.current > SETTLE_MS || !narrowCanvas()) return;
     const id = window.setTimeout(() => frameGraph(reactFlowInstance.current), 50);
     return () => window.clearTimeout(id);
-  }, [executionState]);
+  }, [executionState, heights]);
 
   const onConnect = useCallback(
     (params: Connection | Edge) => storeAddEdge(params as Edge),
