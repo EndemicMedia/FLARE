@@ -264,7 +264,7 @@ Request bodies are limited to 100 KB. Rate limits and gateway errors are retried
 - `variables` of `/process-flare` are the values of `{$name}`, as strings.
 - `spec` is the command as data: `{ prompt, model, temp, maxTokens, system, strict, operations: [{ name, model }] }`.
 - `"stream": true` answers as server-sent events: `run-start`, `model-start`, `delta` (text as it arrives), `model-end`, `operation-start`, `operation-end`, `retry` (a call waits before it is sent again), then `result` or `error`.
-- Errors are JSON: `{ "success": false, "error": "...", "code": "..." }`. Parse errors add `start`, `end`, `line`, `column`. Status 400 is a request that cannot run (nothing was sent), 429 a relay rate limit, 502/503 a relay failure, 504 a timeout.
+- Errors are JSON: `{ "success": false, "error": "...", "code": "..." }`. Parse errors add `start`, `end`, `line`, `column`. Status 400 is a request that cannot run (nothing was sent, or the relay does not have the model), 429 a relay rate limit, 502/503 a relay failure, 504 a timeout.
 
 `/process-text` runs the commands of a document in parallel and puts each result in place of its command, in the order of the text. Commands that are invalid or over the call budget stay in the text; commands that fail while running are replaced by an error note. A text with too many commands or calls is refused before anything is sent.
 

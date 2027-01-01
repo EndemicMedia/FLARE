@@ -18,6 +18,26 @@ const escapeHtml = (text: string) =>
 const MATH = /^(?:\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$(?!\$)(?:[^$]|\$(?!\$))+\$\$(?!\$))/;
 const BLOCK_MATH = /^ {0,3}(?:\\\[[\s\S]*?\\\]|\$\$(?!\$)(?:[^$]|\$(?!\$))+\$\$(?!\$))[ \t]*(?:\n+|$)/;
 
+/**
+ * Whether `$$..$$` on one line holds a formula, rather than the words between two
+ * price marks ("$$ for mains, $$ for wine"). Price marks stand apart from the
+ * words, so text without space inside both marks is a formula unless it is only
+ * punctuation or markup; text with space on both sides must look like one.
+ */
+function isFormula(found: string): boolean {
+  if (!found.startsWith('$$') || found.trim().includes('\n')) return true;
+  const inner = found.trim().slice(2, -2);
+  const body = inner.trim();
+  const spaced = /^\s/.test(inner);
+  if (spaced !== /\s$/.test(inner)) return false;
+  if (!/[\p{L}\p{N}]/u.test(body) || /^[=,.;:!?)\]}/*'"`”’>&]/.test(body)) return false;
+  if (!spaced || /\\[a-z,;!]/i.test(body)) return true;
+  // Words in a row, a lone word, or an operator with one side only: the middle of a sentence.
+  if (/\p{L}{2,}\s+\p{L}{2,}/u.test(body) || /^\p{L}{2,}(?:\s+[\p{L}\p{N}(]|$)/u.test(body)) return false;
+  if (/^[-–—+|]\s|[-–—+*/=<>|,;:&(]$/.test(body)) return false;
+  return !/\s/.test(body) || /[\^_{}=<>+]|\s[-*/|]\s|\p{Sm}/u.test(body);
+}
+
 const math = (name: string, level: 'block' | 'inline', rule: RegExp) => ({
   name,
   level,
@@ -27,7 +47,7 @@ const math = (name: string, level: 'block' | 'inline', rule: RegExp) => ({
     // The rest of a longer run of `$`, whose start was not a delimiter.
     if (source.startsWith('$$') && before.at(-1)?.raw.endsWith('$')) return undefined;
     const found = rule.exec(source);
-    return found ? { type: name, raw: found[0], text: found[0].trim() } : undefined;
+    return found && isFormula(found[0]) ? { type: name, raw: found[0], text: found[0].trim() } : undefined;
   },
   renderer: (token: { text?: string }) => {
     const text = token.text!;

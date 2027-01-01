@@ -83,3 +83,27 @@ describe('renderMarkdown', () => {
     expect(link.getAttribute('rel')).toContain('noopener');
   });
 });
+
+describe('price marks are not math', () => {
+  it.each([
+    'Cheap places are $$, expensive ones are $$.',
+    'Lunch is $$ for mains and $$ for wine.',
+    'Mid range ($$) or splurge ($$) today.',
+    '$$ = moderate, $$ = also moderate',
+    'Rates: $$/night, then $$/week.',
+    'Choose $$ or $$.',
+    'Expect $$ for food + $$ for drinks',
+    '$$ for groups (15+ people), $$ otherwise',
+    'Tom pays $$ for A_1 and $$ more',
+    '$$ | $$',
+    "Between '$$' and '$$' a head",
+    '**$$**, then **$$**',
+  ])('%s', (text) => {
+    expect(renderMarkdown(text)).not.toContain('data-math');
+  });
+
+  it.each(['$$x$$', 'so $$ E = mc^2 $$ holds', 'and $$a - b$$ too', 'then $$n!$$', '$$\na b\n$$',
+    '$$f(x) dx$$', '$$a ≤ b$$', '$$√x$$', '$$sin x$$', '$$ a - b $$', '$$ x $$', '$$ a × b $$', '$$ \\text{rate of change} $$'])('keeps %s', (text) => {
+    expect(renderMarkdown(text)).toContain('data-math');
+  });
+});

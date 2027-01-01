@@ -10,7 +10,6 @@ import ReactFlow, {
   type NodeTypes,
   type ReactFlowInstance,
 } from 'reactflow';
-import 'reactflow/dist/style.css';
 import { FiCode, FiSettings, FiGrid, FiSave, FiFolder, FiLink, FiPlay, FiLoader, FiCheck, FiX } from 'react-icons/fi';
 import { CommandDock } from './components/CommandDock';
 import { TextInputNode } from './components/nodes/TextInputNode';

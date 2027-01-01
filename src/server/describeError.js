@@ -5,6 +5,8 @@
  */
 import { httpStatus } from './globals.js';
 
+const UNKNOWN_MODEL = new Set(['model_not_found', 'unknown_model']);
+
 export function describeError(error) {
   const answer = (status, code, message, details) => ({
     status,
@@ -29,6 +31,8 @@ export function describeError(error) {
     if (error.status === httpStatus.TOO_MANY_REQUESTS) status = httpStatus.TOO_MANY_REQUESTS;
     else if (error.status === httpStatus.SERVICE_UNAVAILABLE) status = httpStatus.SERVICE_UNAVAILABLE;
     else if (timedOut) status = httpStatus.GATEWAY_TIMEOUT;
+    // The relay answered: the request names a model it does not have.
+    else if (UNKNOWN_MODEL.has(error.code)) status = httpStatus.BAD_REQUEST;
     return {
       ...answer(status, error.code, error.message, {
         // Set when `strict` refused a fallback.

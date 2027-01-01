@@ -17,6 +17,20 @@ export default defineConfig({
   server: {
     port: 5173
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Libraries apart from the app: no chunk is large, and they stay cached across releases.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
+          if (/node_modules\/(reactflow|@reactflow|dagre|graphlib|lodash|d3-[a-z]+)\//.test(id)) return 'graph';
+          if (/node_modules\/(marked|dompurify)\//.test(id)) return 'markdown';
+          return undefined;
+        }
+      }
+    }
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

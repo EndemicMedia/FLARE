@@ -108,7 +108,7 @@ body {
 }
 
 /* The `output` node type would otherwise take React Flow's built-in output styling. */
-/* Two classes: reactflow's stylesheet is loaded after this one. */
+/* Two classes: it wins whatever the order of the stylesheets. */
 .react-flow__node.react-flow__node-output {
   width: auto;
   padding: 0;

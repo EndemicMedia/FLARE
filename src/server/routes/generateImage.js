@@ -8,7 +8,7 @@ import { readRunOptions } from '../../services/readRunOptions.js';
 import { requestError } from '../../services/requestError.js';
 import { sendError } from '../sendError.js';
 import { requestSignal } from '../requestSignal.js';
-import { apiConfig } from '../../../packages/core/dist/index.js';
+import { apiConfig, usableImageModel } from '../../../packages/core/dist/index.js';
 
 export function generateImage(context, config, services) {
   return async (req, res) => {
@@ -49,9 +49,19 @@ export function generateImage(context, config, services) {
         throw reject(`Model ${wanted} is not an image model (${modality})`);
       }
 
+      // Without different seeds several jobs could answer with the same picture.
+      // One is made up only when every model that may serve the request takes it.
+      const servers = listed.filter((entry) => (wanted === 'auto'
+        ? entry.modality === 'image' || entry.endpoints.includes('/v1/image')
+        : entry.id === usableImageModel(listed, wanted, prompt)));
+      const numbered = count > 1 && servers.length > 0 && servers.every((entry) => 'seed' in entry.params);
+      // A random start, so that repeating a request does not repeat its pictures.
+      const base = seed ?? (numbered ? Math.floor(Math.random() * 2 ** 30) : undefined);
+      const seedFor = (i) => (base === undefined ? undefined : base + i);
+
       const settled = await Promise.allSettled(
         Array.from({ length: count }, (_, i) => generateRelayImage(
-          { prompt, model, width, height, seed: seed === undefined ? undefined : seed + i },
+          { prompt, model, width, height, seed: seedFor(i) },
           context,
           waitOptions,
           listed,

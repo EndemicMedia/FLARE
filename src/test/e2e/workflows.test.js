@@ -76,9 +76,9 @@ describe('Multi-model workflows (in process, mock relay)', () => {
     expect(res.data.result).to.equal('a says Question');
   });
 
-  it('answers 502 with the relay code when every model fails', async () => {
+  it('answers 400 with the relay code for a model the relay does not have', async () => {
     const res = await run('{ flare model:broken sum `Question` }');
-    expect(res.status).to.equal(502);
+    expect(res.status).to.equal(400);
     expect(res.data).to.include({ success: false, code: 'model_not_found' });
   });
 });

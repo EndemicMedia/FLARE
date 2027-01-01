@@ -37,6 +37,29 @@ describe('flare command line', () => {
     }
   });
 
+  it('shows the answer that replaced a cut-off one', async () => {
+    let asks = 0;
+    const reply = () => (asks++ === 0
+      ? { status: 200, data: { model: 'a', choices: [{ message: { content: 'half' }, finish_reason: 'length' }] } }
+      : 'the whole answer');
+    const { out, err } = await cli(['--stream', '{ flare model:a `Q` }'], { reply });
+    expect(out).to.equal('the whole answer\n');
+    expect(err).to.contain('--- model 1 (a)\nhalf\n--- model 1: asked again, this replaces the answer above (a)\nthe whole answer\n');
+  });
+
+  it('keeps the answers of two judges apart and says which is not used', async () => {
+    const reply = (body) => ({ a: 'from a', b: 'from b', j: 'no idea' }[body.model] ?? '2');
+    const { out, err } = await cli(['--stream', '{ flare model:a,b vote:j `Q` }'], { reply });
+    expect(out).to.equal('from b\n');
+    expect(err).to.match(/--- operation 1 \(j\)\nno idea\n--- operation 1: failed, the text above is not used\n--- operation 1 \(\S+\)\n2\n/);
+  });
+
+  it('says that the text of a failed operation is not used', async () => {
+    const reply = (body) => (body.model === 'j' ? 'no idea' : `from ${body.model}`);
+    const { err } = await cli(['--stream', '{ flare model:a,b vote:j `Q` }'], { reply });
+    expect(err).to.contain('--- operation 1 (j)\nno idea\n--- operation 1: failed, the text above is not used\n');
+  });
+
   it('reads the command from standard input', async () => {
     const { out } = await cli([], { files: { '-': '{ flare model:a `Q` }\n' } });
     expect(out).to.equal('answer from a\n');

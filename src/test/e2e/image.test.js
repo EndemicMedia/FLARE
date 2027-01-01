@@ -49,6 +49,20 @@ describe('POST /generate-image (mock relay)', () => {
       expect(res.data.images).to.have.lengthOf(2);
     });
 
+    it('numbers the images when no seed is given, for a model that takes one', async () => {
+      const seeds = async (body) => {
+        const from = app.calls.length;
+        await app.http.post('/generate-image', { prompt: 'x', ...body });
+        return app.calls.slice(from).filter((c) => c.url === 'https://relay.test/v1/image').map((c) => c.body.seed).sort();
+      };
+      const [first, ...rest] = await seeds({ model: 'gpu', count: 3 });
+      expect(rest).to.deep.equal([first + 1, first + 2]);
+      expect(await seeds({ model: 'gpu' })).to.deep.equal([undefined]);
+      // The default model takes none, and `auto` may be routed to it.
+      expect(await seeds({ count: 2 })).to.deep.equal([undefined, undefined]);
+      expect(await seeds({ model: 'auto', count: 2 })).to.deep.equal([undefined, undefined]);
+    });
+
     it('rejects a model that is not a string or not an image model', async () => {
       const from = app.calls.length;
       for (const model of [null, 5, '', 'tts']) {
@@ -115,5 +129,19 @@ describe('POST /generate-image (mock relay)', () => {
       expect(res.status).to.equal(502);
       expect(res.data).to.include({ success: false, code: 'out_of_memory', error: 'too large' });
     });
+  });
+
+  it('answers 400 for a model the relay does not have', async () => {
+    const app = await startApp(
+      () => ({ status: 404, data: { error: { code: 'model_not_found', message: 'no such model' } } }),
+      () => ({ status: 200, data: MEDIA_MODELS })
+    );
+    try {
+      const res = await app.http.post('/generate-image', { prompt: 'x', model: 'typo' });
+      expect(res.status).to.equal(400);
+      expect(res.data).to.include({ success: false, code: 'model_not_found' });
+    } finally {
+      await app.close();
+    }
   });
 });
